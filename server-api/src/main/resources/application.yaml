@@ -1,0 +1,11 @@
+spring:
+  application:
+    name: server-api
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/kift
+    username: root
+    password: root
+
+server:
+  port: 8080
