@@ -2,7 +2,9 @@ package io.github.kift.server.chat.message.controller;
 
 import io.github.kift.server.chat.message.dto.ChatMessageRequest;
 import io.github.kift.server.chat.message.dto.ChatMessageResponse;
+import jakarta.validation.Valid;
 import org.springframework.messaging.handler.annotation.MessageMapping;
+import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.handler.annotation.SendTo;
 import org.springframework.stereotype.Controller;
 
@@ -17,7 +19,7 @@ public class ChatController {
 
     //처리된 메시지를 해당 목적지의 구독자에게 전달
     @SendTo("/topic/chat")
-    public ChatMessageResponse sendMessage(ChatMessageRequest request){
+    public ChatMessageResponse sendMessage(@Valid @Payload ChatMessageRequest request){
 
         //V1: DB 저장 및 인증 없이 실시간 채팅 송수신 처리
         return new ChatMessageResponse(
