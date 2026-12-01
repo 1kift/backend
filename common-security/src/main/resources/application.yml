@@ -1,0 +1,5 @@
+kift:
+  jwt:
+    access-exp-min: 1
+    refresh-exp-min: 2
+    secret-key: kift-secret-key-123456789
