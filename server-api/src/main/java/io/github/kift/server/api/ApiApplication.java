@@ -1,11 +1,12 @@
-package io.github.kift.server.api.user;
+package io.github.kift.server.api;
 
+import io.github.kift.common.security.config.JwtConfig;
 import io.github.kift.domain.config.JpaConfig;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Import;
 
-@Import(JpaConfig.class)
+@Import({JpaConfig.class, JwtConfig.class})
 @SpringBootApplication
 public class ApiApplication {
 
