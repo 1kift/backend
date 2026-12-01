@@ -33,6 +33,6 @@ public class ChatEntity {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by", nullable = false)
-    private UserEntity cratedBy;
+    private UserEntity createdBy;
 
 }
