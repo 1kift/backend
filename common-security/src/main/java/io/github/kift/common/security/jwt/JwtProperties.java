@@ -1,4 +1,4 @@
-package io.github.kift.common.security;
+package io.github.kift.common.security.jwt;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 

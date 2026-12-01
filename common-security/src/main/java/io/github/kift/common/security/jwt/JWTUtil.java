@@ -1,7 +1,5 @@
-package io.github.kift.common.security;
+package io.github.kift.common.security.jwt;
 
-import io.github.kift.domain.user.entity.UserEntity;
-import io.github.kift.domain.user.entity.UserRole;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jws;
 import io.jsonwebtoken.JwtParser;
@@ -9,24 +7,24 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.Map;
 
+/**
+ * JWT 생성/파싱만 담당한다. (domain 모듈을 모른다)
+ * Bean 등록은 {@link io.github.kift.common.security.config.JwtConfig} 에서 한다.
+ */
 @Slf4j
-@Component
-@EnableConfigurationProperties(JwtProperties.class)
-public class JwtTokenProvider {
+public class JWTUtil {
 
     private final long accessExpMin;
     private final long refreshExpMin;
     private final SecretKey key;
 
-    public JwtTokenProvider(JwtProperties props) {
+    public JWTUtil(JwtProperties props) {
         this.accessExpMin = props.accessExpMin();
         this.refreshExpMin = props.refreshExpMin();
         this.key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(props.secretKey()));
@@ -34,20 +32,19 @@ public class JwtTokenProvider {
         log.debug("jwt secret key: {}", Arrays.toString(key.getEncoded()));
     }
 
-    public String createAccessToken(UserEntity user) {
-        String role = (user.getRole() != null) ? user.getRole().name() : UserRole.USER.name();
+    public String createAccessToken(String email, String name, String role) {
         return create(
                 "accessToken",
                 accessExpMin,
-                Map.of("loginId", user.getLoginId(), "name", user.getName(), "role", role)
+                Map.of("email", email, "name", name, "role", role)
         );
     }
 
-    public String createRefreshToken(UserEntity user) {
+    public String createRefreshToken(String email) {
         return create(
                 "refreshToken",
                 refreshExpMin,
-                Map.of("loginId", user.getLoginId())
+                Map.of("email", email)
         );
     }
 

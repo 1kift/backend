@@ -2,12 +2,16 @@ plugins {
     id 'java-library'
 }
 dependencies {
-    implementation project(':domain')
+    // domain 에 의존하지 않는다: JWT/Security 공통 기능만 담고, User 조회는 각 서버가 담당
 
     api 'org.springframework.boot:spring-boot-starter-security'
     api 'io.jsonwebtoken:jjwt-api:0.12.6'
     runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.12.6'
     runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.12.6'
+
+    // 필터 컴파일용 (실제 구현은 각 서버의 webmvc/tomcat 이 제공)
+    compileOnly 'jakarta.servlet:jakarta.servlet-api'
+    implementation 'tools.jackson.core:jackson-databind'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
 }

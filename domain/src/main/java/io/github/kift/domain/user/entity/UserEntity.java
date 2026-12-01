@@ -16,8 +16,8 @@ public class UserEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(unique = true, columnDefinition = "VARCHAR(20)", nullable = false)
-    private String loginId;
+    @Column(unique = true, columnDefinition = "VARCHAR(255)", nullable = false)
+    private String email;
 
     @Column(columnDefinition = "VARCHAR(255)", nullable = false)
     private String password;
@@ -46,4 +46,16 @@ public class UserEntity {
 
     @Column(nullable = false)
     private Long updatedBy;
+
+    private UserEntity(String email, String password, String name, String nickname, String phone) {
+        this.email = email;
+        this.password = password;
+        this.name = name;
+        this.nickname = nickname;
+        this.phone = phone;
+    }
+
+    public static UserEntity create(String email, String password, String name, String nickname, String phone) {
+        return new UserEntity(email, password, name, nickname, phone);
+    }
 }
