@@ -19,7 +19,7 @@ public class PaymentEntity {
     @Column(unique =true, columnDefinition = "VARCHAR(255)", nullable = false)
     private String paymentId;
 
-    @Column(columnDefinition = "VARCHAR(255)", nullable = false)
+    @Column(columnDefinition = "VARCHAR(255)")
     private String transactionId;
 
     @Column(nullable = false)
