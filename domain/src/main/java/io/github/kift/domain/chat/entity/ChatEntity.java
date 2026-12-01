@@ -1,14 +1,17 @@
 package io.github.kift.domain.chat.entity;
 
-import io.github.kift.domain.user.entity.UserEntity;
+import io.github.kift.domain.common.BaseEntity;
 import jakarta.persistence.*;
+import lombok.AccessLevel;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 
-import java.time.LocalDateTime;
 
 @Entity
+@Table(name = "chat")
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Getter
-public class ChatEntity {
+public class ChatEntity extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -17,22 +20,14 @@ public class ChatEntity {
     @Column(unique = true, columnDefinition = "CHAR(36)", nullable = false)
     private String chatId;
 
-//    @ManyToOne(fetch = FetchType.LAZY)
-//    @JoinColumn(name = "event_id", nullable = false)
-//    private EventEnity event;
+//    @Column(columnDefinition = "BIGINT", nullable = false)
+//    private Long eventId;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id", nullable = false)
-    private UserEntity user;
+    @Column(columnDefinition = "BIGINT", nullable = false)
+    private Long userId;
 
     @Column(columnDefinition = "VARCHAR(255)", nullable = false)
     private String content;
 
-    @Column(nullable = false)
-    private LocalDateTime createdAt;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "created_by", nullable = false)
-    private UserEntity createdBy;
 
 }

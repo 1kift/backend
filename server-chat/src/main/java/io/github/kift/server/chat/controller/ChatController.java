@@ -6,7 +6,7 @@ import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.SendTo;
 import org.springframework.stereotype.Controller;
 
-import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Controller
@@ -24,7 +24,7 @@ public class ChatController {
                 UUID.randomUUID().toString(),   // 메시지 고유 식별자
                 request.getNickname(),          // 작성자 표시 이름
                 request.getContent(),           // 채팅 내용
-                Instant.now()                   // 서버 기준 메시지 생성 시점
+                LocalDateTime.now()                   // 서버 기준 메시지 생성 시점
         );
     }
 }
