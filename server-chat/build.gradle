@@ -9,11 +9,19 @@ dependencies {
 
     //사용자가 보낸 데이터를 조건에 맞는지 검증
     implementation 'org.springframework.boot:spring-boot-starter-validation'
+
+    //Spring mvc
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 
     //웹 소켓 추가
     implementation 'org.springframework.boot:spring-boot-starter-websocket'
 
+    //Redis 연동
+    implementation 'org.springframework.boot:spring-boot-starter-data-redis'
+
+    //테스트
     testImplementation 'org.springframework.boot:spring-boot-starter-validation-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+
+
 }
