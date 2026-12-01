@@ -17,13 +17,13 @@ public class ChatEntity {
     @Column(unique = true, columnDefinition = "CHAR(36)", nullable = false)
     private String chatId;
 
-//    @ManyToOne(fecth = FetchType.LAZY)
+//    @ManyToOne(fetch = FetchType.LAZY)
 //    @JoinColumn(name = "event_id", nullable = false)
 //    private EventEnity event;
 
-//    @ManyToOne(fecth = FetchType.LAZY)
-//    @JoinColumn(name = "user_id", nullable = false)
-//    private UserEntity user;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id", nullable = false)
+    private UserEntity user;
 
     @Column(columnDefinition = "VARCHAR(255)", nullable = false)
     private String content;
@@ -33,6 +33,6 @@ public class ChatEntity {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by", nullable = false)
-    private UserEntity crateBy;
+    private UserEntity createdBy;
 
 }
