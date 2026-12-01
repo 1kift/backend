@@ -1,7 +1,7 @@
-package io.github.kift.server.chat.controller;
+package io.github.kift.server.chat.message.controller;
 
-import io.github.kift.server.chat.dto.ChatMessageRequest;
-import io.github.kift.server.chat.dto.ChatMessageResponse;
+import io.github.kift.server.chat.message.dto.ChatMessageRequest;
+import io.github.kift.server.chat.message.dto.ChatMessageResponse;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.SendTo;
 import org.springframework.stereotype.Controller;

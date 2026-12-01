@@ -1,4 +1,4 @@
-package io.github.kift.server.chat.dto;
+package io.github.kift.server.chat.message.dto;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;
