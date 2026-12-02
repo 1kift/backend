@@ -66,7 +66,7 @@ public class SecurityConfig {
                         authorize
                                 .requestMatchers("/error").permitAll()
                                 .requestMatchers("/api/v1/auth/**").permitAll()
-                                // 상품 관리(등록/수정/삭제)는 관리자만. 조회 API 를 열 때 GET 만 별도로 풀어준다.
+                                // 상품 API 는 조회를 포함해 전부 관리자 전용이다 (사용자에게는 이벤트를 통해 노출된다).
                                 .requestMatchers("/api/v1/products/**").hasRole("ADMIN")
                                 .anyRequest().authenticated())
                 .exceptionHandling(exception ->

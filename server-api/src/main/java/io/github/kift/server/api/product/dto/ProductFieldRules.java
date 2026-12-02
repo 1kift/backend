@@ -2,7 +2,7 @@ package io.github.kift.server.api.product.dto;
 
 /**
  * 상품 필드의 검증 규칙과 메시지를 모두 여기서 관리한다.
- * 요청 DTO(ProductCreateRequest, ProductUpdateRequest)와 경로 변수(ProductController)가 같은 규칙을 쓴다.
+ * 요청 DTO(ProductCreateRequest, ProductUpdateRequest)와 경로 변수/쿼리 파라미터(ProductController)가 같은 규칙을 쓴다.
  * 길이는 ProductEntity 컬럼 정의에 맞춘다.
  */
 public final class ProductFieldRules {
@@ -31,4 +31,15 @@ public final class ProductFieldRules {
     // stock : 0 이상
     public static final String STOCK_REQUIRED = "재고는 필수입니다.";
     public static final String STOCK_MESSAGE = "재고는 0 이상이어야 합니다.";
+
+    // 목록 조회 : keyword 는 상품명/코드 검색어라 컬럼 길이(20)를 넘을 필요가 없다.
+    public static final int KEYWORD_MAX = 20;
+    public static final String KEYWORD_MESSAGE = "검색어는 20자 이하여야 합니다.";
+
+    // 목록 조회 : page 는 0부터, size 는 1~100. 값이 없으면 기본값을 쓴다.
+    public static final int DEFAULT_PAGE = 0;
+    public static final int DEFAULT_PAGE_SIZE = 20;
+    public static final String PAGE_MESSAGE = "페이지 번호는 0 이상이어야 합니다.";
+    public static final int PAGE_SIZE_MAX = 100;
+    public static final String PAGE_SIZE_MESSAGE = "페이지 크기는 1 이상 100 이하여야 합니다.";
 }
