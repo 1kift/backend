@@ -35,16 +35,14 @@ public class UserEntity extends BaseEntity {
     @Column(columnDefinition = "VARCHAR(10)", nullable = false)
     private UserRole role;
 
-    private UserEntity(String email, String password, String name, String nickname, String phone, UserRole role) {
-        this.email = email;
-        this.password = password;
-        this.name = name;
-        this.nickname = nickname;
-        this.phone = phone;
-        this.role = role;
-    }
-
     public static UserEntity create(String email, String password, String name, String nickname, String phone) {
-        return new UserEntity(email, password, name, nickname, phone, UserRole.USER);
+        UserEntity user = new UserEntity();
+        user.email = email;
+        user.password = password;
+        user.name = name;
+        user.nickname = nickname;
+        user.phone = phone;
+        user.role = UserRole.USER;
+        return user;
     }
 }

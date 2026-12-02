@@ -1,0 +1,43 @@
+package io.github.kift.domain.product.entity;
+
+import io.github.kift.domain.common.BaseEntity;
+import jakarta.persistence.*;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+@Entity
+@Table(name = "product")
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@Getter
+public class ProductEntity extends BaseEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(unique = true, columnDefinition = "VARCHAR(20)", nullable = false)
+    private String code;
+
+    @Column(columnDefinition = "VARCHAR(20)", nullable = false)
+    private String name;
+
+    @Column(nullable = false)
+    private int originalPrice;
+
+    @Column(nullable = false)
+    private int sellPrice;
+
+    @Column(nullable = false)
+    private int stock;
+
+    public static ProductEntity create(String code, String name, int originalPrice, int sellPrice, int stock) {
+        ProductEntity product = new ProductEntity();
+        product.code = code;
+        product.name = name;
+        product.originalPrice = originalPrice;
+        product.sellPrice = sellPrice;
+        product.stock = stock;
+        return product;
+    }
+}
