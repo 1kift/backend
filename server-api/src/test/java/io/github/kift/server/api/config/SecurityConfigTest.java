@@ -213,6 +213,19 @@ class SecurityConfigTest {
     }
 
     @Test
+    void 로그인_중_사용자_조회에서_내부_오류가_나면_500() throws Exception {
+        // DaoAuthenticationProvider 가 이 예외를 InternalAuthenticationServiceException 으로 감싼다
+        given(userDetailsService.loadUserByUsername(EMAIL)).willThrow(new IllegalStateException("DB connection failed"));
+
+        mockMvc.perform(login("""
+                        {"email":"user@kift.io","password":"password1!"}
+                        """))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.error.code").value("INTERNAL_ERROR"));
+    }
+
+    @Test
     void 로그인_body_가_잘못되면_400_INVALID_LOGIN_REQUEST() throws Exception {
         mockMvc.perform(login("{broken"))
                 .andExpect(status().isBadRequest())
