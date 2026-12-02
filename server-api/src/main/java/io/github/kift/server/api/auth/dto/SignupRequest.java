@@ -9,24 +9,24 @@ import static io.github.kift.server.api.auth.dto.UserFieldRules.*;
 
 public record SignupRequest(
 
-        @NotBlank(message = "이메일은 필수입니다.")
+        @NotBlank(message = EMAIL_REQUIRED)
         @Email(message = EMAIL_MESSAGE)
         @Size(max = EMAIL_MAX, message = EMAIL_MESSAGE)
         String email,
 
-        @NotBlank(message = "비밀번호는 필수입니다.")
+        @NotBlank(message = PASSWORD_REQUIRED)
         @Pattern(regexp = PASSWORD_REGEX, message = PASSWORD_MESSAGE)
         String password,
 
-        @NotBlank(message = "이름은 필수입니다.")
+        @NotBlank(message = NAME_REQUIRED)
         @Size(max = NAME_MAX, message = NAME_MESSAGE)
         String name,
 
-        @NotBlank(message = "닉네임은 필수입니다.")
+        @NotBlank(message = NICKNAME_REQUIRED)
         @Size(max = NICKNAME_MAX, message = NICKNAME_MESSAGE)
         String nickname,
 
-        @NotBlank(message = "전화번호는 필수입니다.")
+        @NotBlank(message = PHONE_REQUIRED)
         @Pattern(regexp = PHONE_REGEX, message = PHONE_MESSAGE)
         String phone
 ) {

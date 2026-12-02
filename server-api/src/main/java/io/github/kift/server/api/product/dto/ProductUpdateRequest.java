@@ -5,25 +5,27 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
+import static io.github.kift.server.api.product.dto.ProductFieldRules.*;
+
 /**
  * 상품 코드는 수정 대상이 아니므로 받지 않는다.
  */
 public record ProductUpdateRequest(
 
-        @NotBlank(message = "상품명은 필수입니다.")
-        @Size(max = 20, message = "상품명은 20자 이하여야 합니다.")
+        @NotBlank(message = NAME_REQUIRED)
+        @Size(max = NAME_MAX, message = NAME_MESSAGE)
         String name,
 
-        @NotNull(message = "정가는 필수입니다.")
-        @PositiveOrZero(message = "정가는 0 이상이어야 합니다.")
+        @NotNull(message = ORIGINAL_PRICE_REQUIRED)
+        @PositiveOrZero(message = ORIGINAL_PRICE_MESSAGE)
         Integer originalPrice,
 
-        @NotNull(message = "판매가는 필수입니다.")
-        @PositiveOrZero(message = "판매가는 0 이상이어야 합니다.")
+        @NotNull(message = SELL_PRICE_REQUIRED)
+        @PositiveOrZero(message = SELL_PRICE_MESSAGE)
         Integer sellPrice,
 
-        @NotNull(message = "재고는 필수입니다.")
-        @PositiveOrZero(message = "재고는 0 이상이어야 합니다.")
+        @NotNull(message = STOCK_REQUIRED)
+        @PositiveOrZero(message = STOCK_MESSAGE)
         Integer stock
 ) {
 }

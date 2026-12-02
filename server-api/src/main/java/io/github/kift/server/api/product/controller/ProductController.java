@@ -2,15 +2,24 @@ package io.github.kift.server.api.product.controller;
 
 import io.github.kift.common.web.response.ApiResponse;
 import io.github.kift.server.api.product.dto.ProductCreateRequest;
+import io.github.kift.server.api.product.dto.ProductResponse;
 import io.github.kift.server.api.product.dto.ProductUpdateRequest;
 import io.github.kift.server.api.product.service.ProductService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
+import static io.github.kift.server.api.product.dto.ProductFieldRules.CODE_MESSAGE;
+import static io.github.kift.server.api.product.dto.ProductFieldRules.CODE_REGEX;
+
 /**
  * 상품 등록/수정/삭제는 ADMIN 만 호출할 수 있다 (SecurityConfig 참고).
+ * 외부 식별자는 내부 PK(id)가 아니라 상품 코드(code)다.
+ *
+ * 경로 변수 검증은 Spring MVC 내장 메서드 검증으로 동작한다 (클래스에 @Validated 를 붙이지 않는다).
+ * 실패하면 HandlerMethodValidationException -> GlobalExceptionHandler 에서 400.
  */
 @RestController
 @RequiredArgsConstructor
@@ -21,20 +30,22 @@ public class ProductController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<Long> create(@RequestBody @Valid ProductCreateRequest request) {
+    public ApiResponse<ProductResponse> create(@RequestBody @Valid ProductCreateRequest request) {
         return ApiResponse.ok(productService.create(request), "상품이 등록되었습니다.");
     }
 
-    @PutMapping("/{id}")
+    @PutMapping("/{code}")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<Long> update(@PathVariable Long id, @RequestBody @Valid ProductUpdateRequest request) {
-        return ApiResponse.ok(productService.update(id, request), "상품이 수정되었습니다.");
+    public ApiResponse<ProductResponse> update(
+            @PathVariable @Pattern(regexp = CODE_REGEX, message = CODE_MESSAGE) String code,
+            @RequestBody @Valid ProductUpdateRequest request) {
+        return ApiResponse.ok(productService.update(code, request), "상품이 수정되었습니다.");
     }
 
-    @DeleteMapping("/{id}")
+    @DeleteMapping("/{code}")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<Void> delete(@PathVariable Long id) {
-        productService.delete(id);
+    public ApiResponse<Void> delete(@PathVariable @Pattern(regexp = CODE_REGEX, message = CODE_MESSAGE) String code) {
+        productService.delete(code);
         return ApiResponse.ok(null, "상품이 삭제되었습니다.");
     }
 }

@@ -10,5 +10,5 @@ public interface ProductRepository extends JpaRepository<ProductEntity, Long> {
     // 삭제된 상품도 포함해서 검사한다: code 는 unique 제약이라 삭제된 상품의 코드도 재사용할 수 없다.
     boolean existsByCode(String code);
 
-    Optional<ProductEntity> findByIdAndDeletedFalse(Long id);
+    Optional<ProductEntity> findByCodeAndDeletedFalse(String code);
 }

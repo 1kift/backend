@@ -4,6 +4,7 @@ import io.github.kift.common.web.exception.BusinessException;
 import io.github.kift.domain.product.entity.ProductEntity;
 import io.github.kift.domain.product.repository.ProductRepository;
 import io.github.kift.server.api.product.dto.ProductCreateRequest;
+import io.github.kift.server.api.product.dto.ProductResponse;
 import io.github.kift.server.api.product.dto.ProductUpdateRequest;
 import io.github.kift.server.api.product.exception.ProductErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -18,7 +19,7 @@ public class ProductService {
     private final ProductRepository productRepository;
 
     @Transactional
-    public Long create(ProductCreateRequest request) {
+    public ProductResponse create(ProductCreateRequest request) {
 
         validatePrice(request.originalPrice(), request.sellPrice());
 
@@ -36,16 +37,16 @@ public class ProductService {
 
         try {
             // 중복 검사 이후 같은 코드로 동시에 등록하면 unique 제약에서 걸린다. flush 해서 여기서 잡는다.
-            return productRepository.saveAndFlush(product).getId();
+            return ProductResponse.from(productRepository.saveAndFlush(product));
         } catch (DataIntegrityViolationException e) {
             throw new BusinessException(ProductErrorCode.DUPLICATE_PRODUCT_CODE);
         }
     }
 
     @Transactional
-    public Long update(Long id, ProductUpdateRequest request) {
+    public ProductResponse update(String code, ProductUpdateRequest request) {
 
-        ProductEntity product = findProduct(id);
+        ProductEntity product = findProduct(code);
 
         validatePrice(request.originalPrice(), request.sellPrice());
 
@@ -57,17 +58,17 @@ public class ProductService {
                 request.stock()
         );
 
-        return product.getId();
+        return ProductResponse.from(product);
     }
 
     @Transactional
-    public void delete(Long id) {
-        findProduct(id).delete();
+    public void delete(String code) {
+        findProduct(code).delete();
     }
 
     // 삭제된 상품은 없는 상품으로 취급한다.
-    private ProductEntity findProduct(Long id) {
-        return productRepository.findByIdAndDeletedFalse(id)
+    private ProductEntity findProduct(String code) {
+        return productRepository.findByCodeAndDeletedFalse(code)
                 .orElseThrow(() -> new BusinessException(ProductErrorCode.PRODUCT_NOT_FOUND));
     }
 
