@@ -4,6 +4,7 @@ import io.github.kift.common.web.exception.BusinessException;
 import io.github.kift.common.web.exception.CommonErrorCode;
 import io.github.kift.common.web.response.ApiResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -78,6 +79,24 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void ModelAttribute_검증_실패는_필드_에러_목록을_담는다() throws Exception {
+        mockMvc.perform(get("/test/search").param("page", "-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.error.errors[0].field").value("page"))
+                .andExpect(jsonPath("$.error.errors[0].reason").value("0 이상"));
+    }
+
+    @Test
+    void ModelAttribute_타입_변환_실패는_내부_예외_문구_대신_형식_오류_메시지() throws Exception {
+        mockMvc.perform(get("/test/search").param("page", "abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.error.errors[0].field").value("page"))
+                .andExpect(jsonPath("$.error.errors[0].reason").value("값의 형식이 올바르지 않습니다."));
+    }
+
+    @Test
     void 잘못된_JSON은_INVALID_JSON() throws Exception {
         mockMvc.perform(post("/test/valid").contentType(MediaType.APPLICATION_JSON).content("{broken"))
                 .andExpect(status().isBadRequest())
@@ -109,6 +128,9 @@ class GlobalExceptionHandlerTest {
     record NameRequest(@NotBlank String name) {
     }
 
+    record SearchRequest(@Min(value = 0, message = "0 이상") Integer page) {
+    }
+
     @RestController
     @RequestMapping("/test")
     static class TestController {
@@ -130,6 +152,10 @@ class GlobalExceptionHandlerTest {
 
         @PostMapping("/valid")
         void valid(@Valid @RequestBody NameRequest request) {
+        }
+
+        @GetMapping("/search")
+        void search(@Valid @ModelAttribute SearchRequest request) {
         }
 
         @GetMapping("/status")

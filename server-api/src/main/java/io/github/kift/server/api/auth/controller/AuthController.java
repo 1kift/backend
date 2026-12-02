@@ -37,7 +37,7 @@ public class AuthController {
     @GetMapping("/check/email")
     public ApiResponse<AvailabilityResponse> checkEmail(
             @RequestParam("value")
-            @NotBlank(message = "이메일은 필수입니다.")
+            @NotBlank(message = EMAIL_REQUIRED)
             @Email(message = EMAIL_MESSAGE)
             @Size(max = EMAIL_MAX, message = EMAIL_MESSAGE)
             String email) {
@@ -47,7 +47,7 @@ public class AuthController {
     @GetMapping("/check/nickname")
     public ApiResponse<AvailabilityResponse> checkNickname(
             @RequestParam("value")
-            @NotBlank(message = "닉네임은 필수입니다.")
+            @NotBlank(message = NICKNAME_REQUIRED)
             @Size(max = NICKNAME_MAX, message = NICKNAME_MESSAGE)
             String nickname) {
         return ApiResponse.ok(new AvailabilityResponse(authService.isNicknameAvailable(nickname)));
@@ -56,7 +56,7 @@ public class AuthController {
     @GetMapping("/check/phone")
     public ApiResponse<AvailabilityResponse> checkPhone(
             @RequestParam("value")
-            @NotBlank(message = "전화번호는 필수입니다.")
+            @NotBlank(message = PHONE_REQUIRED)
             @Pattern(regexp = PHONE_REGEX, message = PHONE_MESSAGE)
             String phone) {
         return ApiResponse.ok(new AvailabilityResponse(authService.isPhoneAvailable(phone)));
