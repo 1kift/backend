@@ -56,4 +56,8 @@ public class ProductEntity extends BaseEntity {
     public void delete() {
         this.deleted = true;
     }
+
+    public void restore() {
+        this.deleted = false;
+    }
 }

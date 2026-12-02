@@ -86,7 +86,6 @@ public class ProductService {
 
         validatePrice(request.originalPrice(), request.sellPrice());
 
-        // 영속 상태의 엔티티라 변경 감지(dirty checking)로 커밋 시점에 반영된다.
         product.update(
                 request.name(),
                 request.originalPrice(),
@@ -100,6 +99,20 @@ public class ProductService {
     @Transactional
     public void delete(String code) {
         findProduct(code).delete();
+    }
+
+    @Transactional
+    public ProductResponse restore(String code) {
+
+        ProductEntity product = productRepository.findByCode(code)
+                .orElseThrow(() -> new BusinessException(ProductErrorCode.PRODUCT_NOT_FOUND));
+
+        if (!product.isDeleted()) {
+            throw new BusinessException(ProductErrorCode.PRODUCT_NOT_DELETED);
+        }
+
+        product.restore();
+        return ProductResponse.from(product);
     }
 
     // 삭제된 상품은 없는 상품으로 취급한다.

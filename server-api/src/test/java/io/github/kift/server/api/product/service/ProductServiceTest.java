@@ -150,6 +150,34 @@ class ProductServiceTest {
     }
 
     @Test
+    void 복구_시_상품이_없으면_PRODUCT_NOT_FOUND() {
+        given(productRepository.findByCode(CODE)).willReturn(Optional.empty());
+
+        assertErrorCode(() -> productService.restore(CODE), ProductErrorCode.PRODUCT_NOT_FOUND);
+    }
+
+    @Test
+    void 복구_시_삭제되지_않은_상품이면_PRODUCT_NOT_DELETED_이고_상태는_그대로다() {
+        ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 1000, 100);
+        given(productRepository.findByCode(CODE)).willReturn(Optional.of(product));
+
+        assertErrorCode(() -> productService.restore(CODE), ProductErrorCode.PRODUCT_NOT_DELETED);
+        assertThat(product.isDeleted()).isFalse();
+    }
+
+    @Test
+    void 삭제된_상품을_복구하면_deleted_가_false_가_되고_상품_정보를_돌려준다() {
+        ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 1000, 100);
+        product.delete();
+        given(productRepository.findByCode(CODE)).willReturn(Optional.of(product));
+
+        ProductResponse response = productService.restore(CODE);
+
+        assertThat(product.isDeleted()).isFalse();
+        assertThat(response).isEqualTo(new ProductResponse(CODE, "기프티콘", 1500, 1000, 100));
+    }
+
+    @Test
     void 단건_조회_시_삭제된_상품도_includeDeleted_가_true_면_조회된다() {
         ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 1000, 100);
         product.delete();

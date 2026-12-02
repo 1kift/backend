@@ -66,4 +66,10 @@ public class ProductController {
         productService.delete(code);
         return ApiResponse.ok(null, "상품이 삭제되었습니다.");
     }
+
+    @PostMapping("/{code}/restore")
+    @ResponseStatus(HttpStatus.OK)
+    public ApiResponse<ProductResponse> restore(@PathVariable @Pattern(regexp = CODE_REGEX, message = CODE_MESSAGE) String code) {
+        return ApiResponse.ok(productService.restore(code), "상품이 복구되었습니다.");
+    }
 }
