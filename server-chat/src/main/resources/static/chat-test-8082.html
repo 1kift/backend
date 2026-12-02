@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>Kift Chat Test</title>
+
+    <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7.2.0/bundles/stomp.umd.min.js"></script>
+
+    <style>
+        body {
+            max-width: 600px;
+            margin: 40px auto;
+            font-family: sans-serif;
+        }
+
+        #messages {
+            height: 350px;
+            border: 1px solid #ccc;
+            padding: 15px;
+            margin: 15px 0;
+            overflow-y: auto;
+            background: #f5f5f5;
+        }
+
+        input, button {
+            padding: 10px;
+        }
+
+        #content {
+            width: 75%;
+        }
+    </style>
+</head>
+
+<body>
+
+<h1>Kift Chat Test</h1>
+
+<p>서버 상태: <span id="status">연결 안 됨</span></p>
+
+<input id="nickname" placeholder="닉네임">
+
+<button onclick="connect()">연결</button>
+<button onclick="disconnect()">연결 해제</button>
+
+<div id="messages"></div>
+
+<input id="content" placeholder="메시지를 입력하세요">
+<button onclick="sendMessage()">전송</button>
+
+<script>
+    let client = null;
+
+    // 1. 서버 연결
+    function connect() {
+
+        if (client && client.active) {
+            return;
+        }
+
+        client = new StompJs.Client({
+            brokerURL: "ws://localhost:8082/ws/chat",
+            reconnectDelay: 0,
+
+            onConnect: function () {
+
+                document.getElementById("status")
+                    .textContent = "연결 완료";
+
+                // 2. 채팅방 구독
+                client.subscribe("/topic/chat", function (message) {
+
+                    const response = JSON.parse(message.body);
+
+                    showMessage(response);
+                });
+            },
+
+            onWebSocketClose: function () {
+                document.getElementById("status")
+                    .textContent = "연결 종료";
+            },
+
+            onStompError: function (frame) {
+                console.error("STOMP 오류:", frame);
+            }
+        });
+
+        client.activate();
+    }
+
+    // 3. 서버 연결 해제
+    function disconnect() {
+        if (client) {
+            client.deactivate();
+        }
+    }
+
+    // 4. 채팅 메시지 전송
+    function sendMessage() {
+
+        if (!client || !client.connected) {
+            alert("서버에 먼저 연결하세요.");
+            return;
+        }
+
+        const nickname =
+            document.getElementById("nickname").value.trim();
+
+        const content =
+            document.getElementById("content").value.trim();
+
+        if (!nickname || !content) {
+            alert("닉네임과 메시지를 입력하세요.");
+            return;
+        }
+
+        client.publish({
+            destination: "/app/chat/send",
+
+            headers: {
+                "content-type": "application/json"
+            },
+
+            body: JSON.stringify({
+                nickname: nickname,
+                content: content
+            })
+        });
+
+        document.getElementById("content").value = "";
+    }
+
+    // 5. 수신한 메시지를 화면에 출력
+    function showMessage(message) {
+
+        const messages =
+            document.getElementById("messages");
+
+        const item = document.createElement("p");
+
+        const time =
+            new Date(message.createdAt)
+                .toLocaleTimeString("ko-KR");
+
+        item.textContent =
+            `[${time}] ${message.nickname}: ${message.content}`;
+
+        messages.appendChild(item);
+
+        messages.scrollTop = messages.scrollHeight;
+    }
+
+    // Enter 키로 메시지 전송
+    document.getElementById("content")
+        .addEventListener("keydown", function (event) {
+            if (event.key === "Enter" && !event.isComposing) {
+                sendMessage();
+            }
+        });
+</script>
+
+</body>
+</html>

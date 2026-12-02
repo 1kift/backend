@@ -1,16 +1,28 @@
 package io.github.kift.server.chat.message.dto;
 
-import lombok.AllArgsConstructor;
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 
 import java.time.LocalDateTime;
 
 @Getter
-@AllArgsConstructor
 public class ChatMessageResponse {
 
-    private String chatId;
-    private String nickname;
-    private String content;
-    private LocalDateTime createdAt;
+    private final String chatId;
+    private final String nickname;
+    private final String content;
+    private final LocalDateTime createdAt;
+
+    @JsonCreator
+    public ChatMessageResponse(
+            @JsonProperty("chatId") String chatId,
+            @JsonProperty("nickname") String nickname,
+            @JsonProperty("content") String content,
+            @JsonProperty("createdAt") LocalDateTime createdAt) {
+        this.chatId = chatId;
+        this.nickname = nickname;
+        this.content = content;
+        this.createdAt = createdAt;
+    }
 }
