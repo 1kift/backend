@@ -55,4 +55,20 @@ public class ChatHistoryRepository {
         );
     }
 
+    public List<ChatMessageResponse> findRecent(
+            Long eventId, int fetchSize) {
+
+        String key = KEY_PREFIX + eventId;
+
+        List<String> messages = redisTemplate.opsForList()
+                .range(key, -fetchSize, -1);
+
+        return messages.stream()
+                .map(message -> jsonMapper.readValue(
+                        message,
+                        ChatMessageResponse.class
+                ))
+                .toList();
+    }
+
 }
