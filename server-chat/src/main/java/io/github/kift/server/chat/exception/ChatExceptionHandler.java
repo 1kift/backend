@@ -50,4 +50,20 @@ public class ChatExceptionHandler {
 
         return new ChatErrorResponse("INTERNAL_ERROR", "서버 오류가 발생했습니다.");
     }
+
+    // Redis 메시지 발행 실패
+    @MessageExceptionHandler(ChatPublishException.class)
+    @SendToUser(destinations = "/queue/errors", broadcast = false)
+    public ChatErrorResponse handlePublishException(
+            ChatPublishException exception) {
+
+        log.error("채팅 메시지 발행 오류: {}, 원인: {}",
+                exception.getMessage(),
+                exception.getCause() == null
+                        ? "NONE"
+                        : exception.getCause().getClass().getSimpleName()
+        );
+
+        return new ChatErrorResponse("CHAT_PUBLISH_FAILED", "채팅 메시지 전송 결과를 확인할 수 없습니다.");
+    }
 }
