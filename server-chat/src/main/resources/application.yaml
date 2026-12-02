@@ -1,3 +1,8 @@
+chat:
+  history:
+    max-size: 100
+    fetch-size: 30
+
 spring:
   application:
     name: server-chat

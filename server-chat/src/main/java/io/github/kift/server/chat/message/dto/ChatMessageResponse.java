@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
 public class ChatMessageResponse {
 
     private final String chatId;
+    private Long eventId;
     private final String nickname;
     private final String content;
     private final LocalDateTime createdAt;
@@ -17,10 +18,12 @@ public class ChatMessageResponse {
     @JsonCreator
     public ChatMessageResponse(
             @JsonProperty("chatId") String chatId,
+            @JsonProperty("eventId") Long eventId,
             @JsonProperty("nickname") String nickname,
             @JsonProperty("content") String content,
             @JsonProperty("createdAt") LocalDateTime createdAt) {
         this.chatId = chatId;
+        this.eventId = eventId;
         this.nickname = nickname;
         this.content = content;
         this.createdAt = createdAt;

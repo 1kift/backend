@@ -51,6 +51,9 @@
 <script>
     let client = null;
 
+    const eventId =
+        new URLSearchParams(location.search).get("eventId") || "1";
+
     // 1. 서버 연결
     function connect() {
 
@@ -59,7 +62,7 @@
         }
 
         client = new StompJs.Client({
-            brokerURL: `ws://${location.host}/ws/chat`,
+            brokerURL: `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/chat`,
             reconnectDelay: 0,
 
             onConnect: function () {
@@ -68,7 +71,7 @@
                     .textContent = "연결 완료";
 
                 // 2. 채팅방 구독
-                client.subscribe("/topic/chat", function (message) {
+                client.subscribe(`/topic/chat/${eventId}`, function (message) {
 
                     const response = JSON.parse(message.body);
 
@@ -116,7 +119,7 @@
         }
 
         client.publish({
-            destination: "/app/chat/send",
+            destination: `/app/chat/${eventId}/send`,
 
             headers: {
                 "content-type": "application/json"
