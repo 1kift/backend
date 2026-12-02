@@ -9,7 +9,7 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name="`order`")
+@Table(name="orders")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class OrderEntity extends BaseEntity {
@@ -42,4 +42,18 @@ public class OrderEntity extends BaseEntity {
 
     @Column(nullable = false)
     private LocalDateTime expiredAt;
+
+    public static OrderEntity pending(
+            String orderNo, Long userId, Long eventId, Long productId,
+            int quantity, int totalPrice, LocalDateTime expiredAt) {
+        OrderEntity order = new OrderEntity();
+        order.orderNo = orderNo;
+        order.userId = userId;
+        order.eventId = eventId;
+        order.productId = productId;
+        order.quantity = quantity;
+        order.totalPrice = totalPrice;
+        order.expiredAt = expiredAt;
+        return order;
+    }
 }
