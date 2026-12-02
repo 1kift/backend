@@ -20,6 +20,7 @@ spring:
 portone:
   store-id: store-45c56265-6262-4154-8c35-f5599d1755ba
   channel-key: channel-key-93aedc7b-c91a-4fc1-b3c4-5c0e2f771be0
+  webhook-secret: ${PORTONE_WEBHOOK_SECRET}
 
 server:
   port: 8080

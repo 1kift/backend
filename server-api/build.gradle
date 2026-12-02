@@ -6,6 +6,7 @@ dependencies {
     implementation project(':domain')
     implementation project(':common-security')
     implementation project(':common-web')
+    implementation 'io.portone:server-sdk:0.24.2'
 
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
