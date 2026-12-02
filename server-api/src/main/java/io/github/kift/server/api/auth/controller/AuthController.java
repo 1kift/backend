@@ -1,5 +1,6 @@
 package io.github.kift.server.api.auth.controller;
 
+import io.github.kift.common.web.response.ApiResponse;
 import io.github.kift.server.api.auth.dto.SignupRequest;
 import io.github.kift.server.api.auth.service.AuthService;
 import jakarta.validation.Valid;
@@ -16,7 +17,7 @@ public class AuthController {
 
     @PostMapping("/signup")
     @ResponseStatus(HttpStatus.CREATED)
-    public Long signup(@RequestBody @Valid SignupRequest signupRequest) {
-        return authService.signup(signupRequest);
+    public ApiResponse<Long> signup(@RequestBody @Valid SignupRequest signupRequest) {
+        return ApiResponse.ok(authService.signup(signupRequest), "회원가입이 완료되었습니다.");
     }
 }

@@ -1,5 +1,6 @@
 package io.github.kift.server.api.payment.controller;
 
+import io.github.kift.common.web.response.ApiResponse;
 import io.github.kift.server.api.auth.userdetails.CustomUserDetails;
 import io.github.kift.server.api.payment.dto.PreparePaymentRequest;
 import io.github.kift.server.api.payment.dto.PreparePaymentResponse;
@@ -17,10 +18,10 @@ public class PaymentController {
     private final PaymentService paymentService;
 
     @PostMapping
-    public PreparePaymentResponse prepare(
+    public ApiResponse<PreparePaymentResponse> prepare(
             @Valid @RequestBody PreparePaymentRequest request,
             @AuthenticationPrincipal CustomUserDetails principal
             ) {
-        return paymentService.prepare(request.orderNo(), principal.getUser().getId());
+        return ApiResponse.ok(paymentService.prepare(request.orderNo(), principal.getUser().getId()));
     }
 }
