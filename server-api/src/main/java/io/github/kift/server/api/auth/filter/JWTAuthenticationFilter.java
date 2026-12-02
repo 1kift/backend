@@ -3,6 +3,7 @@ package io.github.kift.server.api.auth.filter;
 import io.github.kift.common.security.exception.SecurityErrorCode;
 import io.github.kift.common.security.handler.SecurityResponseWriter;
 import io.github.kift.common.security.jwt.JWTUtil;
+import io.github.kift.common.web.exception.CommonErrorCode;
 import io.github.kift.common.web.response.ApiResponse;
 import io.github.kift.domain.user.entity.UserEntity;
 import io.github.kift.server.api.auth.dto.LoginRequest;
@@ -15,6 +16,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationServiceException;
+import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -94,6 +96,13 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
 
         if (failed instanceof InvalidLoginRequestException) {
             responseWriter.writeError(response, SecurityErrorCode.INVALID_LOGIN_REQUEST);
+            return;
+        }
+
+        // DB 장애 등 사용자 조회 중 내부 오류. 로그인 실패(401)로 가리지 않고 500 으로 응답한다.
+        // (에러 로그는 AbstractAuthenticationProcessingFilter 가 이미 남긴다)
+        if (failed instanceof InternalAuthenticationServiceException) {
+            responseWriter.writeError(response, CommonErrorCode.INTERNAL_ERROR);
             return;
         }
 
