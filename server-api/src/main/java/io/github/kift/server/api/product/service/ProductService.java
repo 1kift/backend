@@ -60,8 +60,14 @@ public class ProductService {
         return product.getId();
     }
 
+    @Transactional
+    public void delete(Long id) {
+        findProduct(id).delete();
+    }
+
+    // 삭제된 상품은 없는 상품으로 취급한다.
     private ProductEntity findProduct(Long id) {
-        return productRepository.findById(id)
+        return productRepository.findByIdAndDeletedFalse(id)
                 .orElseThrow(() -> new BusinessException(ProductErrorCode.PRODUCT_NOT_FOUND));
     }
 

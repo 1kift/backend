@@ -77,7 +77,7 @@ class ProductServiceTest {
 
     @Test
     void 수정_시_상품이_없으면_PRODUCT_NOT_FOUND() {
-        given(productRepository.findById(1L)).willReturn(Optional.empty());
+        given(productRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.empty());
 
         assertErrorCode(() -> productService.update(1L, updateRequest), ProductErrorCode.PRODUCT_NOT_FOUND);
     }
@@ -85,7 +85,7 @@ class ProductServiceTest {
     @Test
     void 수정_시_판매가가_정가보다_크면_INVALID_PRICE_이고_값은_그대로다() {
         ProductEntity product = ProductEntity.create("P-001", "기프티콘", 1500, 1000, 100);
-        given(productRepository.findById(1L)).willReturn(Optional.of(product));
+        given(productRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(product));
         ProductUpdateRequest request = new ProductUpdateRequest("새 이름", 1000, 1500, 50);
 
         assertErrorCode(() -> productService.update(1L, request), ProductErrorCode.INVALID_PRICE);
@@ -96,7 +96,7 @@ class ProductServiceTest {
     @Test
     void 수정하면_코드는_유지하고_나머지_값을_바꾼다() {
         ProductEntity product = ProductEntity.create("P-001", "기프티콘", 1500, 1000, 100);
-        given(productRepository.findById(1L)).willReturn(Optional.of(product));
+        given(productRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(product));
 
         productService.update(1L, updateRequest);
 
@@ -105,6 +105,26 @@ class ProductServiceTest {
         assertThat(product.getOriginalPrice()).isEqualTo(2000);
         assertThat(product.getSellPrice()).isEqualTo(1800);
         assertThat(product.getStock()).isEqualTo(50);
+    }
+
+    @Test
+    void 삭제_시_상품이_없거나_이미_삭제됐으면_PRODUCT_NOT_FOUND() {
+        // 이미 삭제된 상품은 findByIdAndDeletedFalse 에서 조회되지 않는다.
+        given(productRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.empty());
+
+        assertErrorCode(() -> productService.delete(1L), ProductErrorCode.PRODUCT_NOT_FOUND);
+    }
+
+    @Test
+    void 삭제하면_row_를_지우지_않고_deleted_를_true_로_바꾼다() {
+        ProductEntity product = ProductEntity.create("P-001", "기프티콘", 1500, 1000, 100);
+        given(productRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(product));
+
+        productService.delete(1L);
+
+        assertThat(product.isDeleted()).isTrue();
+        verify(productRepository, never()).delete(any());
+        verify(productRepository, never()).deleteById(any());
     }
 
     private void assertErrorCode(ThrowingCallable call, ProductErrorCode expected) {

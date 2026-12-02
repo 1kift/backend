@@ -30,4 +30,11 @@ public class ProductController {
     public ApiResponse<Long> update(@PathVariable Long id, @RequestBody @Valid ProductUpdateRequest request) {
         return ApiResponse.ok(productService.update(id, request), "상품이 수정되었습니다.");
     }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.OK)
+    public ApiResponse<Void> delete(@PathVariable Long id) {
+        productService.delete(id);
+        return ApiResponse.ok(null, "상품이 삭제되었습니다.");
+    }
 }

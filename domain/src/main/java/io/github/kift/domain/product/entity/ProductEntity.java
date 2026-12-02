@@ -31,6 +31,10 @@ public class ProductEntity extends BaseEntity {
     @Column(nullable = false)
     private int stock;
 
+    // 소프트 삭제: 주문(OrderEntity.productId)이 상품을 참조하므로 row 를 지우지 않는다.
+    @Column(nullable = false)
+    private boolean deleted;
+
     public static ProductEntity create(String code, String name, int originalPrice, int sellPrice, int stock) {
         ProductEntity product = new ProductEntity();
         product.code = code;
@@ -47,5 +51,9 @@ public class ProductEntity extends BaseEntity {
         this.originalPrice = originalPrice;
         this.sellPrice = sellPrice;
         this.stock = stock;
+    }
+
+    public void delete() {
+        this.deleted = true;
     }
 }
