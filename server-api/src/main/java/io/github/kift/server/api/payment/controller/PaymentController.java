@@ -1,15 +1,16 @@
 package io.github.kift.server.api.payment.controller;
 
+import io.github.kift.server.api.auth.userdetails.CustomUserDetails;
 import io.github.kift.server.api.payment.dto.PreparePaymentRequest;
 import io.github.kift.server.api.payment.dto.PreparePaymentResponse;
+import io.github.kift.server.api.payment.service.PaymentService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
 
 @RestController
-@RequestMapping("/api/v1/payments")
+@RequestMapping("/api/v1/payments") //POST www.google.com/api/v1/payments HTTP METHOD
 @RequiredArgsConstructor
 public class PaymentController {
 
@@ -18,11 +19,8 @@ public class PaymentController {
     @PostMapping
     public PreparePaymentResponse prepare(
             @Valid @RequestBody PreparePaymentRequest request,
-            @SessionAttribute(name = "userId", required=false)Long userId
+            @AuthenticationPrincipal CustomUserDetails principal
             ) {
-        if(userId == null) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다.");
-        }
-        return paymentService.prepare(request.orderNo(), userId);
+        return paymentService.prepare(request.orderNo(), principal.getUser().getId());
     }
 }

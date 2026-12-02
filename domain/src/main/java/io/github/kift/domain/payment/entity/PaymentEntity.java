@@ -1,16 +1,16 @@
 package io.github.kift.domain.payment.entity;
 
+import io.github.kift.domain.common.BaseEntity;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-import java.time.LocalDateTime;
-
 @Entity
+@Table(name="`payment`")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Getter
-public class PaymentEntity {
+public class PaymentEntity extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -41,16 +41,14 @@ public class PaymentEntity {
     @Column(columnDefinition = "VARCHAR(255)")
     private String errorMessage;
 
-    @Column(nullable = false)
-    private LocalDateTime createdAt;
-
-    @Column(nullable = false)
-    private Long createdBy;
-
-    @Column(nullable = false)
-    private LocalDateTime updatedAt;
-
-    @Column(nullable = false)
-    private Long updatedBy;
-
+    public static PaymentEntity ready(String paymentId, Long orderId, Long userId, int amount) {
+        PaymentEntity payment = new PaymentEntity();
+        payment.paymentId = paymentId;
+        payment.orderId = orderId;
+        payment.userId = userId;
+        payment.amount = amount;
+        payment.payMethod = "CARD";
+        payment.paymentStatus = PaymentStatus.READY;
+        return payment;
+    }
 }
