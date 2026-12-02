@@ -18,7 +18,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
         //Simple Broker 활성화
         // /topic로 시작하는 목적지의 구독자에게 메시지 전달
-        registry.enableSimpleBroker("/topic");
+        registry.enableSimpleBroker("/topic", "/queue");
 
         // /app으로 시작하는 메시지는 컨트롤러에서 처리
         registry.setApplicationDestinationPrefixes("/app");
