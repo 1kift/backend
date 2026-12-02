@@ -4,6 +4,7 @@ import io.github.kift.common.web.exception.BusinessException;
 import io.github.kift.domain.product.entity.ProductEntity;
 import io.github.kift.domain.product.repository.ProductRepository;
 import io.github.kift.server.api.product.dto.ProductCreateRequest;
+import io.github.kift.server.api.product.dto.ProductUpdateRequest;
 import io.github.kift.server.api.product.exception.ProductErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -39,6 +40,29 @@ public class ProductService {
         } catch (DataIntegrityViolationException e) {
             throw new BusinessException(ProductErrorCode.DUPLICATE_PRODUCT_CODE);
         }
+    }
+
+    @Transactional
+    public Long update(Long id, ProductUpdateRequest request) {
+
+        ProductEntity product = findProduct(id);
+
+        validatePrice(request.originalPrice(), request.sellPrice());
+
+        // 영속 상태의 엔티티라 변경 감지(dirty checking)로 커밋 시점에 반영된다.
+        product.update(
+                request.name(),
+                request.originalPrice(),
+                request.sellPrice(),
+                request.stock()
+        );
+
+        return product.getId();
+    }
+
+    private ProductEntity findProduct(Long id) {
+        return productRepository.findById(id)
+                .orElseThrow(() -> new BusinessException(ProductErrorCode.PRODUCT_NOT_FOUND));
     }
 
     private void validatePrice(int originalPrice, int sellPrice) {

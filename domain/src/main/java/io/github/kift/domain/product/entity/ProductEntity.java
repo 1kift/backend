@@ -40,4 +40,12 @@ public class ProductEntity extends BaseEntity {
         product.stock = stock;
         return product;
     }
+
+    // 상품 코드는 식별용이라 수정하지 않는다.
+    public void update(String name, int originalPrice, int sellPrice, int stock) {
+        this.name = name;
+        this.originalPrice = originalPrice;
+        this.sellPrice = sellPrice;
+        this.stock = stock;
+    }
 }
