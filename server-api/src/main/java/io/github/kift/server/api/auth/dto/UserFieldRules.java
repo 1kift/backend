@@ -1,0 +1,32 @@
+package io.github.kift.server.api.auth.dto;
+
+/**
+ * 회원 필드 검증 규칙. 회원가입(SignupRequest)과 중복 검사 API(AuthController)가 같은 규칙을 쓰도록 한 곳에 둔다.
+ * 길이는 UserEntity 컬럼 정의에 맞춘다.
+ */
+public final class UserFieldRules {
+
+    private UserFieldRules() {
+    }
+
+    // email : VARCHAR(255)
+    public static final int EMAIL_MAX = 255;
+    public static final String EMAIL_MESSAGE = "이메일 형식이 올바르지 않습니다.";
+
+    // password : 8~20자, 공백 없는 ASCII(영문/숫자/특수문자)만 허용, 조합 강제 없음.
+    // BCrypt 는 입력 72바이트까지만 처리하므로 ASCII 20자(20바이트)로 제한하면 안전하다. 저장되는 해시는 항상 60자.
+    public static final String PASSWORD_REGEX = "^[\\x21-\\x7E]{8,20}$";
+    public static final String PASSWORD_MESSAGE = "비밀번호는 공백 없이 영문, 숫자, 특수문자로 8~20자여야 합니다.";
+
+    // name : VARCHAR(10)
+    public static final int NAME_MAX = 10;
+    public static final String NAME_MESSAGE = "이름은 10자 이하여야 합니다.";
+
+    // nickname : VARCHAR(20)
+    public static final int NICKNAME_MAX = 20;
+    public static final String NICKNAME_MESSAGE = "닉네임은 20자 이하여야 합니다.";
+
+    // phone : CHAR(11), 010 + 숫자 8자리, 하이픈 없이
+    public static final String PHONE_REGEX = "^010\\d{8}$";
+    public static final String PHONE_MESSAGE = "전화번호는 하이픈 없이 010으로 시작하는 11자리 숫자여야 합니다.";
+}

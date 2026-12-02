@@ -1,16 +1,18 @@
 package io.github.kift.server.api.config;
 
 import io.github.kift.common.security.filter.JWTVerificationFilter;
-import io.github.kift.common.security.filter.SecurityExceptionHandlingFilter;
+import io.github.kift.common.security.handler.JwtAccessDeniedHandler;
+import io.github.kift.common.security.handler.JwtAuthenticationEntryPoint;
+import io.github.kift.common.security.handler.SecurityResponseWriter;
 import io.github.kift.common.security.jwt.JWTUtil;
 import io.github.kift.server.api.auth.filter.JWTAuthenticationFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.annotation.Order;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -40,31 +42,37 @@ public class SecurityConfig {
     }
 
     @Bean
-    @Order(1)
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
                                                    AuthenticationManager authenticationManager,
                                                    UserDetailsService userDetailsService,
                                                    JWTUtil jwtUtil,
                                                    ObjectMapper objectMapper) {
 
-        http.securityMatcher("/api/**")
-                .userDetailsService(userDetailsService)
-                .cors(Customizer.withDefaults())
-                .csrf(csrf -> csrf.disable())
+        // 필터는 Bean 으로 등록하지 않는다 (서블릿 필터로 한 번 더 등록되는 것을 막기 위해, JwtConfig 주석 참고)
+        SecurityResponseWriter responseWriter = new SecurityResponseWriter(objectMapper);
+        JWTAuthenticationFilter loginFilter =
+                new JWTAuthenticationFilter(authenticationManager, jwtUtil, objectMapper, responseWriter);
+        JWTVerificationFilter verificationFilter = new JWTVerificationFilter(jwtUtil, userDetailsService);
+
+        // securityMatcher 를 걸지 않는다: 모든 경로가 이 체인을 타고, 명시적으로 허용한 경로 외에는 인증이 필요하다.
+        http.cors(Customizer.withDefaults())
+                .csrf(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize ->
                         authorize
+                                .requestMatchers("/error").permitAll()
                                 .requestMatchers("/api/v1/auth/**").permitAll()
-                                .anyRequest().authenticated());
-
-        JWTAuthenticationFilter authFilter = new JWTAuthenticationFilter(authenticationManager, jwtUtil, objectMapper);
-        JWTVerificationFilter verityFilter = new JWTVerificationFilter(jwtUtil, userDetailsService);
-        SecurityExceptionHandlingFilter exceptionFilter = new SecurityExceptionHandlingFilter(objectMapper);
-
-        http.addFilterAt(authFilter, UsernamePasswordAuthenticationFilter.class)
-            .addFilterBefore(verityFilter, JWTAuthenticationFilter.class)
-            .addFilterBefore(exceptionFilter, JWTVerificationFilter.class);
+                                .anyRequest().authenticated())
+                .exceptionHandling(exception ->
+                        exception
+                                .authenticationEntryPoint(new JwtAuthenticationEntryPoint(responseWriter))
+                                .accessDeniedHandler(new JwtAccessDeniedHandler(responseWriter)))
+                .addFilterAt(loginFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(verificationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }
