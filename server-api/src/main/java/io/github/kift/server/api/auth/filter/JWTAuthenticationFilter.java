@@ -1,44 +1,55 @@
 package io.github.kift.server.api.auth.filter;
 
+import io.github.kift.common.security.exception.SecurityErrorCode;
+import io.github.kift.common.security.handler.SecurityResponseWriter;
 import io.github.kift.common.security.jwt.JWTUtil;
+import io.github.kift.common.web.response.ApiResponse;
 import io.github.kift.domain.user.entity.UserEntity;
-import io.github.kift.domain.user.entity.UserRole;
+import io.github.kift.server.api.auth.dto.LoginRequest;
 import io.github.kift.server.api.auth.userdetails.CustomUserDetails;
 import jakarta.servlet.FilterChain;
-import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import io.github.kift.server.api.auth.dto.LoginRequest;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationServiceException;
-import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
-import java.util.HashMap;
 import java.util.Map;
 
+/**
+ * POST /api/v1/auth/login 요청(JSON body)을 받아 인증하고 access 토큰을 발급한다.
+ * 성공/실패 응답 모두 ApiResponse 포맷으로 직접 쓴다. (필터 단계라 GlobalExceptionHandler 가 동작하지 않음)
+ */
+@Slf4j
 public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilter {
+
+    public static final String LOGIN_URL = "/api/v1/auth/login";
 
     private final JWTUtil jwtUtil;
     private final ObjectMapper objectMapper;
+    private final SecurityResponseWriter responseWriter;
 
     public JWTAuthenticationFilter(AuthenticationManager authenticationManager,
                                    JWTUtil jwtUtil,
-                                   ObjectMapper objectMapper) {
+                                   ObjectMapper objectMapper,
+                                   SecurityResponseWriter responseWriter) {
 
         super(authenticationManager);
         this.jwtUtil = jwtUtil;
         this.objectMapper = objectMapper;
-        this.setFilterProcessesUrl("/api/v1/auth/login");
-        this.setUsernameParameter("email");
-        this.setPasswordParameter("password");
+        this.responseWriter = responseWriter;
+        // POST 만 이 필터가 처리한다. 다른 메서드는 일반 요청처럼 흘러가서 405 등으로 응답된다.
+        this.setRequiresAuthenticationRequestMatcher(
+                PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, LOGIN_URL));
     }
 
     // 기본 구현은 form 파라미터(request.getParameter)만 읽으므로, JSON body 를 직접 읽도록 재정의
@@ -46,22 +57,19 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
     public Authentication attemptAuthentication(HttpServletRequest request, HttpServletResponse response)
             throws AuthenticationException {
 
-        if (!"POST".equals(request.getMethod())) {
-            throw new AuthenticationServiceException("Authentication method not supported: " + request.getMethod());
-        }
-
         LoginRequest loginRequest;
         try {
             loginRequest = objectMapper.readValue(request.getInputStream(), LoginRequest.class);
         } catch (Exception e) {
-            throw new BadCredentialsException("잘못된 로그인 요청 형식입니다.");
+            throw new InvalidLoginRequestException(e);
         }
 
-        String email = (loginRequest.email() != null) ? loginRequest.email().trim() : "";
-        String password = (loginRequest.password() != null) ? loginRequest.password() : "";
+        if (loginRequest == null || isBlank(loginRequest.email()) || isBlank(loginRequest.password())) {
+            throw new InvalidLoginRequestException(null);
+        }
 
         UsernamePasswordAuthenticationToken authRequest =
-                UsernamePasswordAuthenticationToken.unauthenticated(email, password);
+                UsernamePasswordAuthenticationToken.unauthenticated(loginRequest.email().trim(), loginRequest.password());
         setDetails(request, authRequest);
 
         return getAuthenticationManager().authenticate(authRequest);
@@ -71,35 +79,37 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
     protected void successfulAuthentication(HttpServletRequest request,
                                             HttpServletResponse response,
                                             FilterChain chain,
-                                            Authentication authResult) throws IOException, ServletException {
+                                            Authentication authResult) throws IOException {
 
-        Map<String, String> result = new HashMap<>();
+        UserEntity user = ((CustomUserDetails) authResult.getPrincipal()).getUser();
+        String accessToken = jwtUtil.createAccessToken(user.getEmail(), user.getName(), user.getRole().name());
 
-        CustomUserDetails userDetails = (CustomUserDetails) authResult.getPrincipal();
-        UserEntity user = userDetails.getUser();
-        String role = (user.getRole() != null) ? user.getRole().name() : UserRole.USER.name();
-        String accessToken = jwtUtil.createAccessToken(user.getEmail(), user.getName(), role);
-
-        result.put("accessToken", accessToken);
-        handleResult(response, result, HttpStatus.OK);
-    }
-
-    private void handleResult(HttpServletResponse response, Map<String, String> data, HttpStatus status) {
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE + ";charset=UTF-8");
-        try {
-            String jsonResponse = objectMapper.writeValueAsString(data);
-            response.setStatus(status.value());
-            response.getWriter().write(jsonResponse);
-        } catch (IOException e) {
-            response.setStatus(HttpStatus.INTERNAL_SERVER_ERROR.value());
-        }
+        responseWriter.write(response, HttpStatus.OK, ApiResponse.ok(Map.of("accessToken", accessToken)));
     }
 
     @Override
     protected void unsuccessfulAuthentication(HttpServletRequest request,
                                               HttpServletResponse response,
-                                              AuthenticationException failed) throws IOException, ServletException {
+                                              AuthenticationException failed) throws IOException {
 
-        throw failed;
+        if (failed instanceof InvalidLoginRequestException) {
+            responseWriter.writeError(response, SecurityErrorCode.INVALID_LOGIN_REQUEST);
+            return;
+        }
+
+        // 계정 존재 여부가 드러나지 않도록 실패 사유와 관계없이 같은 메시지로 응답한다.
+        log.debug("로그인 실패 : {}", failed.getClass().getSimpleName());
+        responseWriter.writeError(response, SecurityErrorCode.LOGIN_FAILED);
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    /** 로그인 요청 body 를 읽을 수 없거나 필수값이 비어 있을 때. 400 으로 응답한다. */
+    static class InvalidLoginRequestException extends AuthenticationServiceException {
+        InvalidLoginRequestException(Throwable cause) {
+            super("잘못된 로그인 요청 형식입니다.", cause);
+        }
     }
 }
