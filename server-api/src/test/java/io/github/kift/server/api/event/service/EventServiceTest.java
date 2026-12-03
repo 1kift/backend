@@ -253,6 +253,53 @@ class EventServiceTest {
         order.verify(productRepository).findForUpdateById(2L);
     }
 
+    // ---------- 삭제 ----------
+
+    @Test
+    void 삭제_시_이벤트가_없으면_EVENT_NOT_FOUND() {
+        given(eventRepository.findForUpdateByEventId(EVENT_ID)).willReturn(Optional.empty());
+
+        assertErrorCode(() -> eventService.delete(EVENT_ID), EventErrorCode.EVENT_NOT_FOUND);
+    }
+
+    @Test
+    void 삭제_시_이미_시작한_이벤트면_EVENT_ALREADY_STARTED_이고_지우지_않는다() {
+        LocalDateTime now = LocalDateTime.now();
+        EventEntity event = EventEntity.create(1L, 3000, 3, now.minusMinutes(1), now.plusHours(1));
+        given(eventRepository.findForUpdateByEventId(EVENT_ID)).willReturn(Optional.of(event));
+
+        assertErrorCode(() -> eventService.delete(EVENT_ID), EventErrorCode.EVENT_ALREADY_STARTED);
+        verify(productRepository, never()).findForUpdateById(any());
+        verify(eventRepository, never()).delete(any());
+    }
+
+    @Test
+    void 삭제하면_배정했던_재고를_상품에_돌려주고_이벤트를_지운다() {
+        EventEntity event = notStartedEvent(1L, 3);
+        ProductEntity productA = product(1L, PRODUCT_CODE, 7);
+        given(eventRepository.findForUpdateByEventId(EVENT_ID)).willReturn(Optional.of(event));
+        given(productRepository.findForUpdateById(1L)).willReturn(Optional.of(productA));
+
+        eventService.delete(EVENT_ID);
+
+        assertThat(productA.getStock()).isEqualTo(10);
+        verify(eventRepository).delete(event);
+    }
+
+    @Test
+    void 삭제_시_상품이_삭제된_상태여도_재고는_돌려준다() {
+        EventEntity event = notStartedEvent(1L, 3);
+        ProductEntity productA = product(1L, PRODUCT_CODE, 7);
+        productA.delete();
+        given(eventRepository.findForUpdateByEventId(EVENT_ID)).willReturn(Optional.of(event));
+        given(productRepository.findForUpdateById(1L)).willReturn(Optional.of(productA));
+
+        eventService.delete(EVENT_ID);
+
+        assertThat(productA.getStock()).isEqualTo(10);
+        verify(eventRepository).delete(event);
+    }
+
     // ---------- helpers ----------
 
     private static final String EVENT_ID = "6f1c2b9a-0000-4000-8000-000000000001";

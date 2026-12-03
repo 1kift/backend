@@ -115,6 +115,26 @@ public class EventService {
         return EventResponse.from(event, newProduct);
     }
 
+    /**
+     * 시작 전 이벤트만 삭제할 수 있다. 배정했던 재고를 상품에 돌려주고 이벤트 row 를 지운다.
+     * 시작 전에는 주문이 생길 수 없으므로 주문이 참조할 일이 없어 소프트 삭제하지 않는다.
+     * 상품이 삭제(소프트 삭제)된 상태여도 재고는 돌려준다.
+     */
+    @Transactional
+    public void delete(String eventId) {
+        EventEntity event = eventRepository.findForUpdateByEventId(eventId)
+                .orElseThrow(() -> new BusinessException(EventErrorCode.EVENT_NOT_FOUND));
+
+        if (event.isStarted(LocalDateTime.now())) {
+            throw new BusinessException(EventErrorCode.EVENT_ALREADY_STARTED);
+        }
+
+        lockProduct(event.getProductId())
+                .increaseStock(event.getRemainingStock());
+
+        eventRepository.delete(event);
+    }
+
     private ProductEntity lockProduct(Long productId) {
         return productRepository.findForUpdateById(productId)
                 .orElseThrow(() -> new BusinessException(ProductErrorCode.PRODUCT_NOT_FOUND));

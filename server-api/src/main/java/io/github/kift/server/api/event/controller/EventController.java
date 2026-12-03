@@ -33,4 +33,11 @@ public class EventController {
                                              @RequestBody @Valid EventUpdateRequest request) {
         return ApiResponse.ok(eventService.update(eventId, request), "이벤트가 수정되었습니다.");
     }
+
+    @DeleteMapping("/{eventId}")
+    @ResponseStatus(HttpStatus.OK)
+    public ApiResponse<Void> delete(@PathVariable String eventId) {
+        eventService.delete(eventId);
+        return ApiResponse.ok(null, "이벤트가 삭제되었습니다.");
+    }
 }
