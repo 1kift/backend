@@ -23,4 +23,11 @@ public final class EventFieldRules {
     // openAt, closeAt : openAt 이 closeAt 보다 앞서야 한다는 규칙은 EventService 에서 검사한다
     public static final String OPEN_AT_REQUIRED = "이벤트 시작 시각은 필수입니다.";
     public static final String CLOSE_AT_REQUIRED = "이벤트 종료 시각은 필수입니다.";
+
+    // 목록 조회 : page 는 0부터, size 는 1~100. 값이 없으면 기본값을 쓴다.
+    public static final int DEFAULT_PAGE = 0;
+    public static final int DEFAULT_PAGE_SIZE = 20;
+    public static final String PAGE_MESSAGE = "페이지 번호는 0 이상이어야 합니다.";
+    public static final int PAGE_SIZE_MAX = 100;
+    public static final String PAGE_SIZE_MESSAGE = "페이지 크기는 1 이상 100 이하여야 합니다.";
 }

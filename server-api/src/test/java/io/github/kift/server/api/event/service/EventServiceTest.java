@@ -8,29 +8,41 @@ import io.github.kift.domain.event.repository.EventRepository;
 import io.github.kift.domain.product.entity.ProductEntity;
 import io.github.kift.domain.product.repository.ProductRepository;
 import io.github.kift.server.api.event.dto.EventCreateRequest;
+import io.github.kift.common.web.response.PageResponse;
 import io.github.kift.server.api.event.dto.EventResponse;
+import io.github.kift.server.api.event.dto.EventSearchRequest;
+import io.github.kift.server.api.event.dto.EventSummaryResponse;
 import io.github.kift.server.api.event.dto.EventUpdateRequest;
 import io.github.kift.server.api.event.exception.EventErrorCode;
 import io.github.kift.server.api.product.exception.ProductErrorCode;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class EventServiceTest {
@@ -298,6 +310,97 @@ class EventServiceTest {
 
         assertThat(productA.getStock()).isEqualTo(10);
         verify(eventRepository).delete(event);
+    }
+
+    // ---------- 조회 ----------
+
+    @Test
+    void 목록_조회는_시작_시각_순으로_페이지를_조회한다() {
+        given(eventRepository.findAll(any(Pageable.class))).willReturn(Page.empty());
+
+        eventService.search(new EventSearchRequest(null, null));
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(eventRepository).findAll(pageable.capture());
+        assertThat(pageable.getValue().getPageNumber()).isZero();
+        assertThat(pageable.getValue().getPageSize()).isEqualTo(20);
+        assertThat(pageable.getValue().getSort())
+                .isEqualTo(Sort.by(Sort.Direction.ASC, "openAt").and(Sort.by(Sort.Direction.ASC, "id")));
+    }
+
+    @Test
+    void 목록_조회는_상품과_수량_정보_없이_이벤트를_돌려준다() {
+        EventEntity first = notStartedEvent(1L, 3);
+        EventEntity second = notStartedEvent(2L, 2);
+        PageRequest request = PageRequest.of(0, 2);
+        given(eventRepository.findAll(any(Pageable.class)))
+                .willReturn(new PageImpl<>(List.of(first, second), request, 5));
+
+        PageResponse<EventSummaryResponse> response = eventService.search(new EventSearchRequest(0, 2));
+
+        assertThat(response.content()).extracting(EventSummaryResponse::eventId)
+                .containsExactly(first.getEventId(), second.getEventId());
+        assertThat(response.content().getFirst().price()).isEqualTo(3000);
+        assertThat(response.totalElements()).isEqualTo(5);
+        assertThat(response.hasNext()).isTrue();
+        verifyNoInteractions(productRepository);
+    }
+
+    @Test
+    void 단건_조회_시_이벤트가_없으면_EVENT_NOT_FOUND() {
+        given(eventRepository.findByEventId(EVENT_ID)).willReturn(Optional.empty());
+
+        assertErrorCode(() -> eventService.get(EVENT_ID), EventErrorCode.EVENT_NOT_FOUND);
+    }
+
+    @Test
+    void 단건_조회하면_이벤트와_상품_정보를_돌려준다() {
+        EventEntity event = notStartedEvent(1L, 3);
+        given(eventRepository.findByEventId(EVENT_ID)).willReturn(Optional.of(event));
+        given(productRepository.findById(1L)).willReturn(Optional.of(product(1L, PRODUCT_CODE, 7)));
+
+        EventResponse response = eventService.get(EVENT_ID);
+
+        assertThat(response.eventId()).isEqualTo(event.getEventId());
+        assertThat(response.productCode()).isEqualTo(PRODUCT_CODE);
+        assertThat(response.totalStock()).isEqualTo(3);
+    }
+
+    @Test
+    void 다음_이벤트_조회는_진행_중인_이벤트를_우선한다() {
+        LocalDateTime now = LocalDateTime.now();
+        EventEntity ongoing = EventEntity.create(1L, 3000, 3, now.minusMinutes(10), now.plusMinutes(50));
+        given(eventRepository.findFirstByStatusAndOpenAtLessThanEqualAndCloseAtAfterOrderByOpenAtAsc(
+                eq(EventStatus.OPEN), any(), any())).willReturn(Optional.of(ongoing));
+
+        EventSummaryResponse response = eventService.getUpcoming();
+
+        assertThat(response.eventId()).isEqualTo(ongoing.getEventId());
+        verify(eventRepository, never()).findFirstByStatusAndOpenAtAfterOrderByOpenAtAsc(any(), any());
+        verifyNoInteractions(productRepository);
+    }
+
+    @Test
+    void 진행_중인_이벤트가_없으면_가장_빨리_시작하는_이벤트를_돌려준다() {
+        EventEntity next = notStartedEvent(1L, 3);
+        given(eventRepository.findFirstByStatusAndOpenAtLessThanEqualAndCloseAtAfterOrderByOpenAtAsc(
+                eq(EventStatus.OPEN), any(), any())).willReturn(Optional.empty());
+        given(eventRepository.findFirstByStatusAndOpenAtAfterOrderByOpenAtAsc(eq(EventStatus.OPEN), any()))
+                .willReturn(Optional.of(next));
+
+        EventSummaryResponse response = eventService.getUpcoming();
+
+        assertThat(response.eventId()).isEqualTo(next.getEventId());
+    }
+
+    @Test
+    void 진행_중이거나_시작_전인_이벤트가_없으면_null() {
+        given(eventRepository.findFirstByStatusAndOpenAtLessThanEqualAndCloseAtAfterOrderByOpenAtAsc(
+                eq(EventStatus.OPEN), any(), any())).willReturn(Optional.empty());
+        given(eventRepository.findFirstByStatusAndOpenAtAfterOrderByOpenAtAsc(eq(EventStatus.OPEN), any()))
+                .willReturn(Optional.empty());
+
+        assertThat(eventService.getUpcoming()).isNull();
     }
 
     // ---------- helpers ----------
