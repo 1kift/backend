@@ -1,11 +1,11 @@
 package io.github.kift.server.api.config;
 
-import io.github.kift.common.security.filter.JWTVerificationFilter;
-import io.github.kift.common.security.handler.JwtAccessDeniedHandler;
-import io.github.kift.common.security.handler.JwtAuthenticationEntryPoint;
-import io.github.kift.common.security.handler.SecurityResponseWriter;
-import io.github.kift.common.security.jwt.JWTUtil;
+import io.github.kift.common.jwt.JWTUtil;
 import io.github.kift.server.api.auth.filter.JWTAuthenticationFilter;
+import io.github.kift.server.api.auth.filter.JWTVerificationFilter;
+import io.github.kift.server.api.auth.handler.JwtAccessDeniedHandler;
+import io.github.kift.server.api.auth.handler.JwtAuthenticationEntryPoint;
+import io.github.kift.server.api.auth.handler.SecurityResponseWriter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -49,7 +49,7 @@ public class SecurityConfig {
                                                    JWTUtil jwtUtil,
                                                    ObjectMapper objectMapper) {
 
-        // 필터는 Bean 으로 등록하지 않는다 (서블릿 필터로 한 번 더 등록되는 것을 막기 위해, JwtConfig 주석 참고)
+        // 필터는 Bean 으로 등록하지 않는다 (서블릿 필터로 한 번 더 등록되는 것을 막기 위해, JWTVerificationFilter 주석 참고)
         SecurityResponseWriter responseWriter = new SecurityResponseWriter(objectMapper);
         JWTAuthenticationFilter loginFilter =
                 new JWTAuthenticationFilter(authenticationManager, jwtUtil, objectMapper, responseWriter);

@@ -48,6 +48,13 @@ public class ChatExceptionHandler {
         return new ChatErrorResponse("UNAUTHORIZED", exception.getMessage());
     }
 
+    // 접속 때 쓴 토큰이 만료된 뒤의 채팅 전송 (연결은 유지한다)
+    @MessageExceptionHandler(ChatTokenExpiredException.class)
+    @SendToUser(destinations = "/queue/errors", broadcast = false)
+    public ChatErrorResponse handleTokenExpiredException(ChatTokenExpiredException exception) {
+        return new ChatErrorResponse("TOKEN_EXPIRED", exception.getMessage());
+    }
+
     //3. 서버 오류
     @MessageExceptionHandler(Exception.class)
     @SendToUser(destinations = "/queue/errors", broadcast = false)

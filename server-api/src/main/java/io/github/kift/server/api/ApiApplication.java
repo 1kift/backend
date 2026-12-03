@@ -1,6 +1,6 @@
 package io.github.kift.server.api;
 
-import io.github.kift.common.security.config.JwtConfig;
+import io.github.kift.common.jwt.config.JwtConfig;
 import io.github.kift.common.web.config.WebConfig;
 import io.github.kift.domain.config.JpaConfig;
 import org.springframework.boot.SpringApplication;

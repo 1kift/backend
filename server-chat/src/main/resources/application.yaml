@@ -11,8 +11,6 @@ spring:
   autoconfigure:
     exclude:
       - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
-      # 사용자 인증은 JWT 로만 한다. 기본 인메모리 사용자(생성 비밀번호)를 만들지 않는다.
-      - org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
 
   data:
     redis:

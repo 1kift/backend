@@ -1,5 +1,6 @@
 package io.github.kift.server.chat.message.controller;
 
+import io.github.kift.server.chat.exception.ChatTokenExpiredException;
 import io.github.kift.server.chat.exception.ChatUnauthorizedException;
 import io.github.kift.server.chat.message.dto.ChatMessageRequest;
 import io.github.kift.server.chat.message.service.ChatService;
@@ -11,6 +12,7 @@ import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Controller;
 
 import java.security.Principal;
+import java.time.Instant;
 
 @Controller
 @RequiredArgsConstructor
@@ -27,6 +29,10 @@ public class ChatController {
 
         if (!(principal instanceof ChatUser user)) {
             throw new ChatUnauthorizedException();
+        }
+        // 토큰은 CONNECT 때만 검증하므로, 접속 중에 만료됐는지는 보낼 때마다 확인한다.
+        if (user.isExpired(Instant.now())) {
+            throw new ChatTokenExpiredException();
         }
 
         chatService.sendMessage(user.nickname(), request);

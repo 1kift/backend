@@ -1,7 +1,7 @@
 package io.github.kift.server.api.config;
 
-import io.github.kift.common.security.config.JwtConfig;
-import io.github.kift.common.security.jwt.JWTUtil;
+import io.github.kift.common.jwt.JWTUtil;
+import io.github.kift.common.jwt.config.JwtConfig;
 import io.github.kift.common.web.config.WebConfig;
 import io.github.kift.common.web.response.PageResponse;
 import io.github.kift.domain.user.entity.UserEntity;
