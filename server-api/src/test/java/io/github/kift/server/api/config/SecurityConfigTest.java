@@ -64,7 +64,7 @@ class SecurityConfigTest {
     static final String EMAIL = "user@kift.io";
     static final String ADMIN_EMAIL = "admin@kift.io";
     static final String PASSWORD = "password1!";
-    static final String PROTECTED_URL = "/api/v1/users/test";
+    static final String PROTECTED_URL = "/api/v1/users/me";
     static final String EVENT_ID = "6f1c2b9a-0000-4000-8000-000000000001";
 
     @Autowired MockMvc mockMvc;
@@ -107,7 +107,7 @@ class SecurityConfigTest {
     void 유효한_access_토큰이면_보호_API_를_호출할_수_있다() throws Exception {
         mockMvc.perform(get(PROTECTED_URL).header(HttpHeaders.AUTHORIZATION, bearer(accessToken())))
                 .andExpect(status().isOk())
-                .andExpect(content().string("test"));
+                .andExpect(jsonPath("$.success").value(true));
     }
 
     @Test

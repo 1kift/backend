@@ -6,6 +6,8 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDateTime;
+
 @Entity
 @Table(name = "user")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -34,6 +36,13 @@ public class UserEntity extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(columnDefinition = "VARCHAR(10)", nullable = false)
     private UserRole role;
+
+    // 탈퇴(soft delete) 여부. 탈퇴해도 email/nickname/phone 은 그대로 남아 재사용할 수 없다.
+    @Column(nullable = false)
+    private boolean deleted;
+
+    @Column(nullable = true)
+    private LocalDateTime deletedAt;
 
     public static UserEntity create(String email, String password, String name, String nickname, String phone) {
         UserEntity user = new UserEntity();
