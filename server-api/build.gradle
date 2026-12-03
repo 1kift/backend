@@ -4,7 +4,8 @@ plugins {
 
 dependencies {
     implementation project(':domain')
-    implementation project(':common-security')
+    implementation project(':common-jwt')
+    implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation project(':common-web')
     implementation 'io.portone:server-sdk:0.24.2'
 

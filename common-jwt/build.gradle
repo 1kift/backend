@@ -1,0 +1,15 @@
+plugins {
+    id 'java-library'
+}
+dependencies {
+    // JWT 발급/검증(토큰 규격)만 담는다. spring-security, domain, common-web 에 의존하지 않는다.
+    // server-api(발급+검증), server-chat(검증) 이 같은 키/claim 규격을 쓰도록 공유한다.
+    api 'io.jsonwebtoken:jjwt-api:0.12.6'
+    runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.12.6'
+    runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.12.6'
+
+    // @ConfigurationProperties, @Configuration (JwtConfig, JwtProperties)
+    implementation 'org.springframework.boot:spring-boot'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+}

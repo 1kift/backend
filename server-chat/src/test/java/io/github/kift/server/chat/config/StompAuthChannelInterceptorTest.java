@@ -1,7 +1,7 @@
 package io.github.kift.server.chat.config;
 
-import io.github.kift.common.security.jwt.JWTUtil;
-import io.github.kift.common.security.jwt.JwtProperties;
+import io.github.kift.common.jwt.JWTUtil;
+import io.github.kift.common.jwt.JwtProperties;
 import io.github.kift.server.chat.security.ChatUser;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
@@ -41,7 +41,25 @@ class StompAuthChannelInterceptorTest {
 
         interceptor.preSend(message(accessor), channel);
 
-        assertThat(accessor.getUser()).isEqualTo(new ChatUser("user@kift.io", "길동"));
+        assertThat(accessor.getUser()).isInstanceOfSatisfying(ChatUser.class, user -> {
+            assertThat(user.email()).isEqualTo("user@kift.io");
+            assertThat(user.nickname()).isEqualTo("길동");
+            // 토큰의 exp 를 그대로 들고 있어야 SEND 때 만료를 확인할 수 있다 (jwtUtil access 만료 30분)
+            assertThat(user.expiresAt()).isEqualTo(jwtUtil.parseAccessToken(token).getExpiration().toInstant());
+            assertThat(user.isExpired(Instant.now())).isFalse();
+        });
+    }
+
+    @Test
+    void CONNECT_시_exp_가_없는_토큰이면_접속을_거부한다() {
+        String noExp = Jwts.builder()
+                .subject("user@kift.io")
+                .claim(JWTUtil.CLAIM_TYPE, "access")
+                .claim(JWTUtil.CLAIM_NICKNAME, "길동")
+                .signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(SECRET)))
+                .compact();
+
+        assertRejected(connect("Bearer " + noExp));
     }
 
     @Test

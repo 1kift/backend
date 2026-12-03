@@ -7,8 +7,8 @@ dependencies {
     implementation project(':domain')
     implementation project(':common-web')
 
-    // JWT 검증(JWTUtil). spring-security 도 함께 들어온다.
-    implementation project(':common-security')
+    // JWT 검증(JWTUtil)만 쓴다. spring-security 는 쓰지 않는다 (인증은 STOMP 인터셉터에서 한다).
+    implementation project(':common-jwt')
 
     //사용자가 보낸 데이터를 조건에 맞는지 검증
     implementation 'org.springframework.boot:spring-boot-starter-validation'
