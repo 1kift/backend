@@ -2,6 +2,7 @@ chat:
   history:
     max-size: 100
     fetch-size: 30
+    max-age-hours: 24
 
 spring:
   application:

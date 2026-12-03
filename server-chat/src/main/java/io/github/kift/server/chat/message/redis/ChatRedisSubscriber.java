@@ -30,8 +30,6 @@ public class ChatRedisSubscriber implements MessageListener {
 
             if (response == null
                     || response.getChatId() == null
-                    || response.getEventId() == null
-                    || response.getEventId() <= 0
                     || response.getNickname() == null
                     || response.getContent() == null
                     || response.getCreatedAt() == null) {
@@ -39,7 +37,7 @@ public class ChatRedisSubscriber implements MessageListener {
                 log.warn("Redis 채팅 메시지 필수 데이터 누락");
                 return;
             }
-            messagingTemplate.convertAndSend("/topic/chat/" + response.getEventId(), response);
+            messagingTemplate.convertAndSend("/topic/chat", response);
         } catch (JacksonException e) {
             log.error(
                     "Redis 채팅 메시지 역직렬화 실패: {}",

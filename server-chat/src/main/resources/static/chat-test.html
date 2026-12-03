@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -5,12 +6,47 @@
     <title>Kift 채팅 테스트 V3</title>
 
     <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7.2.0/bundles/stomp.umd.min.js"></script>
+
+    <style>
+        body {
+            max-width: 700px;
+            margin: 40px auto;
+            font-family: sans-serif;
+        }
+
+        #messages {
+            height: 400px;
+            overflow-y: auto;
+            border: 1px solid #ccc;
+            padding: 15px;
+            margin: 15px 0;
+            background: #f5f5f5;
+            overflow-wrap: anywhere;
+        }
+
+        #messages div {
+            margin-bottom: 8px;
+        }
+
+        input, button {
+            padding: 10px;
+        }
+
+        #content {
+            width: 50%;
+        }
+
+        #error {
+            color: red;
+        }
+    </style>
 </head>
+
 <body>
 
 <h2>Kift 채팅 테스트 V3</h2>
 
-<p id="eventInfo"></p>
+<p id="serverInfo"></p>
 <p id="status">연결 대기 중</p>
 
 <button onclick="connect()">연결</button>
@@ -19,24 +55,20 @@
 <hr>
 
 <input id="nickname" placeholder="닉네임" maxlength="20">
-<input id="content" placeholder="채팅 내용" maxlength="255">
+
+<p id="error"></p>
+<p id="count">채팅 개수: 0</p>
+
+<div id="messages"></div>
+
+<input id="content" placeholder="채팅 내용을 입력하세요" maxlength="255">
 
 <button id="sendButton" onclick="sendMessage()" disabled>
     전송
 </button>
 
-<p id="error" style="color: red;"></p>
-<p id="count">채팅 개수: 0</p>
-
-<div id="messages"
-     style="height: 400px; overflow-y: auto; border: 1px solid gray;">
-</div>
-
 <script>
     // 1. 기본 설정
-    const eventId =
-        new URLSearchParams(location.search).get("eventId") || "1";
-
     const MAX_MESSAGES = 200;
 
     const messages = new Map();
@@ -50,8 +82,8 @@
     const errorBox = document.getElementById("error");
     const sendButton = document.getElementById("sendButton");
 
-    document.getElementById("eventInfo").textContent =
-        "이벤트 ID: " + eventId;
+    document.getElementById("serverInfo").textContent =
+        "서버: " + location.host;
 
     // 2. STOMP 클라이언트 생성
     const protocol =
@@ -79,7 +111,7 @@
         statusBox.textContent = "이전 채팅 불러오는 중";
 
         // 실시간 채팅 구독
-        client.subscribe(`/topic/chat/${eventId}`, function (frame) {
+        client.subscribe("/topic/chat", function (frame) {
 
             const message = JSON.parse(frame.body);
 
@@ -117,8 +149,11 @@
                 return;
             }
 
-            statusBox.textContent = "연결 완료 (이전 채팅 조회 실패)";
-            errorBox.textContent = "채팅 내역을 불러오지 못했습니다.";
+            statusBox.textContent =
+                "연결 완료 (이전 채팅 조회 실패)";
+
+            errorBox.textContent =
+                "채팅 내역을 불러오지 못했습니다.";
 
         } finally {
 
@@ -179,7 +214,7 @@
     async function loadHistory() {
 
         const response = await fetch(
-            `/api/v1/events/${eventId}/chats`,
+            "/api/v1/chats",
             {
                 cache: "no-store",
                 signal: AbortSignal.timeout(5000)
@@ -190,7 +225,13 @@
             throw new Error("채팅 조회 실패");
         }
 
-        return await response.json();
+        const result = await response.json();
+
+        if (!result.success || !Array.isArray(result.data)) {
+            throw new Error("잘못된 채팅 조회 응답");
+        }
+
+        return result.data;
     }
 
     // 9. 중복 제거 및 최대 개수 제한
@@ -267,10 +308,12 @@
         errorBox.textContent = "";
 
         client.publish({
-            destination: `/app/chat/${eventId}/send`,
+            destination: "/app/chat/send",
+
             headers: {
                 "content-type": "application/json"
             },
+
             body: JSON.stringify({
                 nickname: nickname,
                 content: content
@@ -279,6 +322,15 @@
 
         document.getElementById("content").value = "";
     }
+
+    // 13. Enter 키로 채팅 전송
+    document.getElementById("content")
+        .addEventListener("keydown", function (event) {
+
+            if (event.key === "Enter" && !event.isComposing) {
+                sendMessage();
+            }
+        });
 
     // 페이지 진입 시 자동 연결
     connect();

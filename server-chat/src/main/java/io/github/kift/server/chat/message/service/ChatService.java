@@ -1,6 +1,6 @@
 package io.github.kift.server.chat.message.service;
 
-import io.github.kift.server.chat.message.Repository.ChatHistoryRepository;
+import io.github.kift.server.chat.message.repository.ChatHistoryRepository;
 import io.github.kift.server.chat.message.dto.ChatMessageRequest;
 import io.github.kift.server.chat.message.dto.ChatMessageResponse;
 import io.github.kift.server.chat.message.redis.ChatRedisPublisher;
@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.UUID;
 
 @Service
@@ -16,13 +17,12 @@ public class ChatService {
     private final ChatRedisPublisher redisPublisher;
     private final ChatHistoryRepository chatHistoryRepository;
 
-    public void sendMessage(Long eventId, ChatMessageRequest request) {
+    public void sendMessage(ChatMessageRequest request) {
         ChatMessageResponse response = new ChatMessageResponse(
                 UUID.randomUUID().toString(),
-                eventId,
                 request.getNickname(),
                 request.getContent(),
-                LocalDateTime.now()
+                LocalDateTime.now(ZoneId.of("Asia/Seoul"))
         );
 
         // Redis List에 채팅 내역 저장

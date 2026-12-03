@@ -8,7 +8,7 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
 
 // Spring 환경 설정 클래스
 @Configuration
-// WebScoket 기반 STOMP 메시징 활성화
+// WebSocket 기반 STOMP 메시징 활성화
 @EnableWebSocketMessageBroker
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 

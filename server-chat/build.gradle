@@ -4,7 +4,6 @@ plugins {
 
 dependencies {
 
-    //DB 연동 시 재활성화
     implementation project(':domain')
     implementation project(':common-web')
 

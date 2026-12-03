@@ -66,4 +66,23 @@ public class ChatExceptionHandler {
 
         return new ChatErrorResponse("CHAT_PUBLISH_FAILED", "채팅 메시지 전송 결과를 확인할 수 없습니다.");
     }
+
+    // Redis 채팅 메시지 저장 실패
+    @MessageExceptionHandler(ChatStorageException.class)
+    @SendToUser(destinations = "/queue/errors", broadcast = false)
+    public ChatErrorResponse handleStorageException(
+            ChatStorageException exception) {
+
+        log.error("채팅 메시지 저장 오류: {}, 원인: {}",
+                exception.getMessage(),
+                exception.getCause() == null
+                        ? "NONE"
+                        : exception.getCause().getClass().getSimpleName()
+        );
+
+        return new ChatErrorResponse(
+                "CHAT_STORAGE_FAILED",
+                "채팅 메시지 저장 결과를 확인할 수 없습니다."
+        );
+    }
 }
