@@ -8,7 +8,7 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
 
 // Spring 환경 설정 클래스
 @Configuration
-// WebScoket 기반 STOMP 메시징 활성화
+// WebSocket 기반 STOMP 메시징 활성화
 @EnableWebSocketMessageBroker
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
@@ -22,6 +22,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
         // /app으로 시작하는 메시지는 컨트롤러에서 처리
         registry.setApplicationDestinationPrefixes("/app");
+
+        // 동일 클라이언트 세션의 메시지 발행 순서 보존
+        registry.setPreservePublishOrder(true);
     }
 
     // Websocket 접속 주소 설정

@@ -20,8 +20,6 @@ public class ChatEntity extends BaseEntity {
     @Column(unique = true, columnDefinition = "CHAR(36)", nullable = false)
     private String chatId;
 
-//    @Column(columnDefinition = "BIGINT", nullable = false)
-//    private Long eventId;
 
     @Column(columnDefinition = "BIGINT", nullable = false)
     private Long userId;
@@ -29,5 +27,7 @@ public class ChatEntity extends BaseEntity {
     @Column(columnDefinition = "VARCHAR(255)", nullable = false)
     private String content;
 
+    @Column(columnDefinition = "VARCHAR(20)", nullable = false)
+    private String nickname;
 
 }
