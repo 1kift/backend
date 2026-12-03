@@ -178,6 +178,40 @@ class SecurityConfigTest {
                 .andExpect(jsonPath("$.error.errors.length()").value(4));
     }
 
+    // ---------- 회원 ----------
+
+    @Test
+    void 비밀번호_확인은_비로그인이면_401() throws Exception {
+        mockMvc.perform(post("/api/v1/users/me/password/verify").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"password":"password1!"}
+                                """))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void 비밀번호_확인에_비밀번호가_비어_있으면_400() throws Exception {
+        mockMvc.perform(post("/api/v1/users/me/password/verify").contentType(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(accessToken()))
+                        .content("""
+                                {"password":" "}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.error.errors[0].field").value("password"));
+    }
+
+    @Test
+    void 비밀번호_확인에_성공하면_200() throws Exception {
+        mockMvc.perform(post("/api/v1/users/me/password/verify").contentType(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(accessToken()))
+                        .content("""
+                                {"password":"password1!"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+    }
+
     // ---------- 이벤트 ----------
 
     @Test

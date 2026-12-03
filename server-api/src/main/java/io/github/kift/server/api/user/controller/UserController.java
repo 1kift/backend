@@ -3,7 +3,9 @@ package io.github.kift.server.api.user.controller;
 import io.github.kift.common.web.response.ApiResponse;
 import io.github.kift.server.api.auth.userdetails.CustomUserDetails;
 import io.github.kift.server.api.user.dto.MyInfoResponse;
+import io.github.kift.server.api.user.dto.PasswordVerifyRequest;
 import io.github.kift.server.api.user.service.UserService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -24,5 +26,14 @@ public class UserController {
     @ResponseStatus(HttpStatus.OK)
     public ApiResponse<MyInfoResponse> getMyInfo(@AuthenticationPrincipal CustomUserDetails principal) {
         return ApiResponse.ok(userService.getMyInfo(principal.getUser().getId()), "회원 정보가 조회되었습니다.");
+    }
+
+    // 일치하면 200, 불일치하면 400 INVALID_PASSWORD.
+    @PostMapping("/me/password/verify")
+    @ResponseStatus(HttpStatus.OK)
+    public ApiResponse<Void> verifyPassword(@AuthenticationPrincipal CustomUserDetails principal,
+                                            @RequestBody @Valid PasswordVerifyRequest request) {
+        userService.verifyPassword(principal.getUser().getId(), request.password());
+        return ApiResponse.ok(null, "비밀번호가 확인되었습니다.");
     }
 }

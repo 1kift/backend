@@ -6,6 +6,7 @@ import io.github.kift.domain.user.repository.UserRepository;
 import io.github.kift.server.api.user.dto.MyInfoResponse;
 import io.github.kift.server.api.user.exception.UserErrorCode;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,14 +16,29 @@ import org.springframework.transaction.annotation.Transactional;
 public class UserService {
 
     private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
 
     public MyInfoResponse getMyInfo(Long userId) {
         return MyInfoResponse.from(findActiveUser(userId));
+    }
+
+    /**
+     * 수정/탈퇴 화면에 들어가기 전에 본인 확인용으로 쓴다.
+     * 결과가 서버에 남지 않으므로(JWT, 세션 없음) 수정/탈퇴 요청에서도 비밀번호를 다시 확인한다.
+     */
+    public void verifyPassword(Long userId, String password) {
+        checkPassword(findActiveUser(userId), password);
     }
 
     // 탈퇴 회원은 없는 회원으로 취급한다.
     private UserEntity findActiveUser(Long userId) {
         return userRepository.findByIdAndDeletedFalse(userId)
                 .orElseThrow(() -> new BusinessException(UserErrorCode.USER_NOT_FOUND));
+    }
+
+    private void checkPassword(UserEntity user, String rawPassword) {
+        if (!passwordEncoder.matches(rawPassword, user.getPassword())) {
+            throw new BusinessException(UserErrorCode.INVALID_PASSWORD);
+        }
     }
 }

@@ -12,10 +12,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 
@@ -25,6 +27,7 @@ class UserServiceTest {
     static final Long USER_ID = 1L;
 
     @Mock UserRepository userRepository;
+    @Mock PasswordEncoder passwordEncoder;
     @InjectMocks UserService userService;
 
     private final UserEntity user = UserEntity.create("user@kift.io", "hashed", "홍길동", "길동", "01012345678");
@@ -47,6 +50,31 @@ class UserServiceTest {
         given(userRepository.findByIdAndDeletedFalse(USER_ID)).willReturn(Optional.empty());
 
         assertError(() -> userService.getMyInfo(USER_ID), UserErrorCode.USER_NOT_FOUND);
+    }
+
+    // ---------- 비밀번호 확인 ----------
+
+    @Test
+    void 비밀번호가_일치하면_예외가_없다() {
+        given(userRepository.findByIdAndDeletedFalse(USER_ID)).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("password1!", "hashed")).willReturn(true);
+
+        assertThatCode(() -> userService.verifyPassword(USER_ID, "password1!")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void 비밀번호가_틀리면_INVALID_PASSWORD() {
+        given(userRepository.findByIdAndDeletedFalse(USER_ID)).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("wrong", "hashed")).willReturn(false);
+
+        assertError(() -> userService.verifyPassword(USER_ID, "wrong"), UserErrorCode.INVALID_PASSWORD);
+    }
+
+    @Test
+    void 탈퇴한_회원은_비밀번호_확인을_할_수_없다() {
+        given(userRepository.findByIdAndDeletedFalse(USER_ID)).willReturn(Optional.empty());
+
+        assertError(() -> userService.verifyPassword(USER_ID, "password1!"), UserErrorCode.USER_NOT_FOUND);
     }
 
     // ---------- helpers ----------
