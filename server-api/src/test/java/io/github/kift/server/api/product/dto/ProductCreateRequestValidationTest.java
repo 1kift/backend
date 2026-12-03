@@ -38,8 +38,8 @@ class ProductCreateRequestValidationTest {
 
     @Test
     void 모든_필드는_필수다() {
-        assertThat(invalidFields(new ProductCreateRequest(null, null, null, null, null)))
-                .containsExactlyInAnyOrder("code", "name", "originalPrice", "sellPrice", "stock");
+        assertThat(invalidFields(new ProductCreateRequest(null, null, null, null)))
+                .containsExactlyInAnyOrder("code", "name", "price", "stock");
     }
 
     @ParameterizedTest
@@ -64,12 +64,12 @@ class ProductCreateRequestValidationTest {
 
     @Test
     void 가격과_재고는_음수일_수_없다() {
-        assertThat(invalidFields(new ProductCreateRequest("P-001", "기프티콘", -1, -1, -1)))
-                .containsExactlyInAnyOrder("originalPrice", "sellPrice", "stock");
+        assertThat(invalidFields(new ProductCreateRequest("P-001", "기프티콘", -1, -1)))
+                .containsExactlyInAnyOrder("price", "stock");
     }
 
     private static ProductCreateRequest withCode(String code) {
-        return new ProductCreateRequest(code, "기프티콘", 1500, 1000, 100);
+        return new ProductCreateRequest(code, "기프티콘", 1500, 100);
     }
 
     private static Set<String> invalidFields(ProductCreateRequest request) {

@@ -8,8 +8,7 @@ import io.github.kift.domain.product.entity.ProductEntity;
 public record ProductResponse(
         String code,
         String name,
-        int originalPrice,
-        int sellPrice,
+        int price,
         int stock
 ) {
 
@@ -17,8 +16,7 @@ public record ProductResponse(
         return new ProductResponse(
                 product.getCode(),
                 product.getName(),
-                product.getOriginalPrice(),
-                product.getSellPrice(),
+                product.getPrice(),
                 product.getStock()
         );
     }
