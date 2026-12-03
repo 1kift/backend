@@ -42,6 +42,7 @@ import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /**
@@ -64,7 +65,7 @@ class SecurityConfigTest {
     static final String EMAIL = "user@kift.io";
     static final String ADMIN_EMAIL = "admin@kift.io";
     static final String PASSWORD = "password1!";
-    static final String PROTECTED_URL = "/api/v1/users/test";
+    static final String PROTECTED_URL = "/api/v1/users/me";
     static final String EVENT_ID = "6f1c2b9a-0000-4000-8000-000000000001";
 
     @Autowired MockMvc mockMvc;
@@ -107,7 +108,7 @@ class SecurityConfigTest {
     void 유효한_access_토큰이면_보호_API_를_호출할_수_있다() throws Exception {
         mockMvc.perform(get(PROTECTED_URL).header(HttpHeaders.AUTHORIZATION, bearer(accessToken())))
                 .andExpect(status().isOk())
-                .andExpect(content().string("test"));
+                .andExpect(jsonPath("$.success").value(true));
     }
 
     @Test
@@ -176,6 +177,98 @@ class SecurityConfigTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
                 .andExpect(jsonPath("$.error.errors.length()").value(4));
+    }
+
+    // ---------- 회원 ----------
+
+    @Test
+    void 비밀번호_확인은_비로그인이면_401() throws Exception {
+        mockMvc.perform(post("/api/v1/users/me/password/verify").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"password":"password1!"}
+                                """))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void 비밀번호_확인에_비밀번호가_비어_있으면_400() throws Exception {
+        mockMvc.perform(post("/api/v1/users/me/password/verify").contentType(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(accessToken()))
+                        .content("""
+                                {"password":" "}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.error.errors[0].field").value("password"));
+    }
+
+    @Test
+    void 비밀번호_확인에_성공하면_200() throws Exception {
+        mockMvc.perform(post("/api/v1/users/me/password/verify").contentType(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(accessToken()))
+                        .content("""
+                                {"password":"password1!"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+    }
+
+    @Test
+    void 내_정보_수정_입력값이_잘못되면_400_과_필드_에러() throws Exception {
+        // currentPassword 누락, name 공백, phone 형식 오류
+        String body = """
+                {"name":"","nickname":"길동","phone":"010-1234-5678"}
+                """;
+
+        mockMvc.perform(put("/api/v1/users/me").contentType(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(accessToken()))
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.error.errors.length()").value(3));
+    }
+
+    @Test
+    void 회원_탈퇴는_비로그인이면_401_비밀번호가_없으면_400() throws Exception {
+        mockMvc.perform(delete("/api/v1/users/me").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"currentPassword":"password1!"}
+                                """))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(delete("/api/v1/users/me").contentType(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(accessToken()))
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.errors[0].field").value("currentPassword"));
+    }
+
+    @Test
+    void 회원_목록은_비로그인이면_401_일반_사용자면_403_관리자면_200() throws Exception {
+        given(userService.search(any())).willReturn(PageResponse.of(List.of(), 0, 20, 0));
+
+        mockMvc.perform(get("/api/v1/users"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/users").header(HttpHeaders.AUTHORIZATION, bearer(accessToken())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/users").param("name", "홍").param("withdrawn", "true")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(adminAccessToken())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+    }
+
+    @Test
+    void 일반_사용자도_내_정보는_조회할_수_있다() throws Exception {
+        mockMvc.perform(get("/api/v1/users/me").header(HttpHeaders.AUTHORIZATION, bearer(accessToken())))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void 회원_목록_검색_조건이_잘못되면_400() throws Exception {
+        mockMvc.perform(get("/api/v1/users").param("size", "101")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(adminAccessToken())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
     // ---------- 이벤트 ----------

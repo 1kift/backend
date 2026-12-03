@@ -16,7 +16,8 @@ public class CustomUserDetailsService implements UserDetailsService {
 
     @Override
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
-        UserEntity user = userRepository.findByEmail(email)
+        // 탈퇴 회원은 없는 회원으로 취급한다: 로그인은 LOGIN_FAILED, 이미 발급된 토큰은 INVALID_TOKEN 이 된다.
+        UserEntity user = userRepository.findByEmailAndDeletedFalse(email)
                 .orElseThrow(() -> new UsernameNotFoundException(email));
 
         return new CustomUserDetails(user);
