@@ -5,6 +5,7 @@ import io.github.kift.server.api.auth.userdetails.CustomUserDetails;
 import io.github.kift.server.api.user.dto.MyInfoResponse;
 import io.github.kift.server.api.user.dto.PasswordVerifyRequest;
 import io.github.kift.server.api.user.dto.UserUpdateRequest;
+import io.github.kift.server.api.user.dto.UserWithdrawRequest;
 import io.github.kift.server.api.user.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +35,15 @@ public class UserController {
     public ApiResponse<MyInfoResponse> updateMyInfo(@AuthenticationPrincipal CustomUserDetails principal,
                                                     @RequestBody @Valid UserUpdateRequest request) {
         return ApiResponse.ok(userService.updateMyInfo(principal.getUser().getId(), request), "회원 정보가 수정되었습니다.");
+    }
+
+    // 비밀번호를 body 로 받는다. 탈퇴 후에는 같은 토큰으로 요청하면 401 INVALID_TOKEN 이 된다.
+    @DeleteMapping("/me")
+    @ResponseStatus(HttpStatus.OK)
+    public ApiResponse<Void> withdraw(@AuthenticationPrincipal CustomUserDetails principal,
+                                      @RequestBody @Valid UserWithdrawRequest request) {
+        userService.withdraw(principal.getUser().getId(), request);
+        return ApiResponse.ok(null, "회원 탈퇴가 완료되었습니다.");
     }
 
     // 일치하면 200, 불일치하면 400 INVALID_PASSWORD.

@@ -7,6 +7,7 @@ import io.github.kift.domain.user.repository.UserRepository;
 import io.github.kift.server.api.auth.exception.AuthErrorCode;
 import io.github.kift.server.api.user.dto.MyInfoResponse;
 import io.github.kift.server.api.user.dto.UserUpdateRequest;
+import io.github.kift.server.api.user.dto.UserWithdrawRequest;
 import io.github.kift.server.api.user.exception.UserErrorCode;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
@@ -151,6 +153,38 @@ class UserServiceTest {
 
         assertError(() -> userService.updateMyInfo(USER_ID, update("홍길동", "새닉네임", "01012345678")),
                 AuthErrorCode.DUPLICATE_USER);
+    }
+
+    // ---------- 회원 탈퇴 ----------
+
+    @Test
+    void 탈퇴하면_row_를_지우지_않고_deleted_와_deletedAt_을_채운다() {
+        givenActiveUserWithPassword();
+
+        userService.withdraw(USER_ID, new UserWithdrawRequest("password1!"));
+
+        assertThat(user.isDeleted()).isTrue();
+        assertThat(user.getDeletedAt()).isNotNull();
+        assertThat(user.getEmail()).isEqualTo("user@kift.io");
+        verify(userRepository, never()).delete(any());
+    }
+
+    @Test
+    void 탈퇴할_때_비밀번호가_틀리면_INVALID_PASSWORD() {
+        given(userRepository.findByIdAndDeletedFalse(USER_ID)).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("wrong", "hashed")).willReturn(false);
+
+        assertError(() -> userService.withdraw(USER_ID, new UserWithdrawRequest("wrong")),
+                UserErrorCode.INVALID_PASSWORD);
+        assertThat(user.isDeleted()).isFalse();
+    }
+
+    @Test
+    void 이미_탈퇴한_회원이면_USER_NOT_FOUND() {
+        given(userRepository.findByIdAndDeletedFalse(USER_ID)).willReturn(Optional.empty());
+
+        assertError(() -> userService.withdraw(USER_ID, new UserWithdrawRequest("password1!")),
+                UserErrorCode.USER_NOT_FOUND);
     }
 
     // ---------- helpers ----------

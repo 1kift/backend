@@ -72,4 +72,9 @@ public class UserEntity extends BaseEntity {
         this.nickname = nickname;
         this.phone = phone;
     }
+
+    public void withdraw() {
+        this.deleted = true;
+        this.deletedAt = LocalDateTime.now();
+    }
 }

@@ -6,6 +6,7 @@ import io.github.kift.domain.user.repository.UserRepository;
 import io.github.kift.server.api.auth.exception.AuthErrorCode;
 import io.github.kift.server.api.user.dto.MyInfoResponse;
 import io.github.kift.server.api.user.dto.UserUpdateRequest;
+import io.github.kift.server.api.user.dto.UserWithdrawRequest;
 import io.github.kift.server.api.user.exception.UserErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -56,6 +57,17 @@ public class UserService {
         }
 
         return MyInfoResponse.from(user);
+    }
+
+    /**
+     * soft delete. row 와 email/nickname/phone 은 남고, 이후 로그인과 기존 토큰은 막힌다 (CustomUserDetailsService).
+     */
+    @Transactional
+    public void withdraw(Long userId, UserWithdrawRequest request) {
+        UserEntity user = findActiveUser(userId);
+        checkPassword(user, request.currentPassword());
+
+        user.withdraw();
     }
 
     // 탈퇴 회원은 없는 회원으로 취급한다.

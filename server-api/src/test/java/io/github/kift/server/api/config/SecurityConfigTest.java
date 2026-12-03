@@ -228,6 +228,21 @@ class SecurityConfigTest {
                 .andExpect(jsonPath("$.error.errors.length()").value(3));
     }
 
+    @Test
+    void 회원_탈퇴는_비로그인이면_401_비밀번호가_없으면_400() throws Exception {
+        mockMvc.perform(delete("/api/v1/users/me").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"currentPassword":"password1!"}
+                                """))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(delete("/api/v1/users/me").contentType(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(accessToken()))
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.errors[0].field").value("currentPassword"));
+    }
+
     // ---------- 이벤트 ----------
 
     @Test
