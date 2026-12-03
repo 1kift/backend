@@ -1,9 +1,12 @@
 package io.github.kift.server.api.user.controller;
 
 import io.github.kift.common.web.response.ApiResponse;
+import io.github.kift.common.web.response.PageResponse;
 import io.github.kift.server.api.auth.userdetails.CustomUserDetails;
 import io.github.kift.server.api.user.dto.MyInfoResponse;
 import io.github.kift.server.api.user.dto.PasswordVerifyRequest;
+import io.github.kift.server.api.user.dto.UserSearchRequest;
+import io.github.kift.server.api.user.dto.UserSummaryResponse;
 import io.github.kift.server.api.user.dto.UserUpdateRequest;
 import io.github.kift.server.api.user.dto.UserWithdrawRequest;
 import io.github.kift.server.api.user.service.UserService;
@@ -14,7 +17,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 /**
- * /me 경로는 로그인한 본인의 정보만 다룬다.
+ * GET /api/v1/users(회원 목록)는 관리자 전용, /me 경로는 로그인한 본인의 정보만 다룬다 (SecurityConfig 참고).
  * principal 의 UserEntity 는 인증 필터에서 읽은 준영속 엔티티라서 id 만 꺼내 넘기고, 서비스에서 다시 조회한다.
  */
 @RestController
@@ -23,6 +26,13 @@ import org.springframework.web.bind.annotation.*;
 public class UserController {
 
     private final UserService userService;
+
+    // 관리자 전용 (SecurityConfig). 검색 조건 검증 실패는 MethodArgumentNotValidException -> 400.
+    @GetMapping
+    @ResponseStatus(HttpStatus.OK)
+    public ApiResponse<PageResponse<UserSummaryResponse>> search(@ModelAttribute @Valid UserSearchRequest request) {
+        return ApiResponse.ok(userService.search(request), "회원 목록이 조회되었습니다.");
+    }
 
     @GetMapping("/me")
     @ResponseStatus(HttpStatus.OK)

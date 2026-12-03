@@ -1,15 +1,21 @@
 package io.github.kift.server.api.user.service;
 
 import io.github.kift.common.web.exception.BusinessException;
+import io.github.kift.common.web.response.PageResponse;
 import io.github.kift.domain.user.entity.UserEntity;
 import io.github.kift.domain.user.repository.UserRepository;
 import io.github.kift.server.api.auth.exception.AuthErrorCode;
 import io.github.kift.server.api.user.dto.MyInfoResponse;
+import io.github.kift.server.api.user.dto.UserSearchRequest;
+import io.github.kift.server.api.user.dto.UserSummaryResponse;
 import io.github.kift.server.api.user.dto.UserUpdateRequest;
 import io.github.kift.server.api.user.dto.UserWithdrawRequest;
 import io.github.kift.server.api.user.exception.UserErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +24,9 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class UserService {
+
+    // 이름순. 동명이인은 가입순(id)으로 정렬해서 페이지가 바뀌어도 순서가 흔들리지 않게 한다.
+    private static final Sort NAME_ORDER = Sort.by(Sort.Order.asc("name"), Sort.Order.asc("id"));
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -68,6 +77,21 @@ public class UserService {
         checkPassword(user, request.currentPassword());
 
         user.withdraw();
+    }
+
+    // 관리자 회원 목록. 탈퇴 회원도 조회 대상이다 (withdrawn 조건으로 거른다).
+    public PageResponse<UserSummaryResponse> search(UserSearchRequest request) {
+        Page<UserEntity> result = userRepository.search(
+                request.name(),
+                request.withdrawn(),
+                PageRequest.of(request.page(), request.size(), NAME_ORDER));
+
+        return PageResponse.of(
+                result.map(UserSummaryResponse::from).getContent(),
+                result.getNumber(),
+                result.getSize(),
+                result.getTotalElements()
+        );
     }
 
     // 탈퇴 회원은 없는 회원으로 취급한다.

@@ -74,6 +74,8 @@ public class SecurityConfig {
                                 // 단건 조회(/{eventId})와 생성/수정/삭제는 관리자 전용이다. 공개 경로를 먼저 적어야 한다.
                                 .requestMatchers(HttpMethod.GET, "/api/v1/events", "/api/v1/events/upcoming").permitAll()
                                 .requestMatchers("/api/v1/events/**").hasRole("ADMIN")
+                                // 회원 목록은 관리자 전용이다. /api/v1/users/me 는 아래 authenticated 로 로그인한 사용자 누구나.
+                                .requestMatchers(HttpMethod.GET, "/api/v1/users").hasRole("ADMIN")
                                 .anyRequest().authenticated())
                 .exceptionHandling(exception ->
                         exception

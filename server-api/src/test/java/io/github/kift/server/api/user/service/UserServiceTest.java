@@ -6,18 +6,28 @@ import io.github.kift.domain.user.entity.UserEntity;
 import io.github.kift.domain.user.repository.UserRepository;
 import io.github.kift.server.api.auth.exception.AuthErrorCode;
 import io.github.kift.server.api.user.dto.MyInfoResponse;
+import io.github.kift.common.web.response.PageResponse;
+import io.github.kift.server.api.user.dto.UserSearchRequest;
+import io.github.kift.server.api.user.dto.UserSummaryResponse;
 import io.github.kift.server.api.user.dto.UserUpdateRequest;
 import io.github.kift.server.api.user.dto.UserWithdrawRequest;
 import io.github.kift.server.api.user.exception.UserErrorCode;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,6 +35,8 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
@@ -185,6 +197,51 @@ class UserServiceTest {
 
         assertError(() -> userService.withdraw(USER_ID, new UserWithdrawRequest("password1!")),
                 UserErrorCode.USER_NOT_FOUND);
+    }
+
+    // ---------- 관리자 회원 목록 ----------
+
+    @Test
+    void 목록_조회_시_기본_조건이면_전체를_이름순으로_조회한다() {
+        given(userRepository.search(any(), any(), any())).willReturn(Page.empty());
+
+        userService.search(new UserSearchRequest(null, null, null, null));
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(userRepository).search(isNull(), isNull(), pageable.capture());
+        assertThat(pageable.getValue().getPageNumber()).isZero();
+        assertThat(pageable.getValue().getPageSize()).isEqualTo(20);
+        assertThat(pageable.getValue().getSort())
+                .isEqualTo(Sort.by(Sort.Order.asc("name"), Sort.Order.asc("id")));
+    }
+
+    @Test
+    void 목록_조회_시_검색_조건을_그대로_넘긴다() {
+        given(userRepository.search(any(), any(), any())).willReturn(Page.empty());
+
+        userService.search(new UserSearchRequest("  홍길동  ", true, 2, 50));
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(userRepository).search(eq("홍길동"), eq(true), pageable.capture());
+        assertThat(pageable.getValue().getPageNumber()).isEqualTo(2);
+        assertThat(pageable.getValue().getPageSize()).isEqualTo(50);
+    }
+
+    @Test
+    void 목록_조회_결과를_페이지_응답으로_변환한다() {
+        user.withdraw();
+        given(userRepository.search(any(), any(), any()))
+                .willReturn(new PageImpl<>(List.of(user), PageRequest.of(0, 1), 3));
+
+        PageResponse<UserSummaryResponse> response = userService.search(new UserSearchRequest(null, true, 0, 1));
+
+        assertThat(response.content()).singleElement().satisfies(summary -> {
+            assertThat(summary.email()).isEqualTo("user@kift.io");
+            assertThat(summary.deleted()).isTrue();
+            assertThat(summary.deletedAt()).isNotNull();
+        });
+        assertThat(response.totalElements()).isEqualTo(3);
+        assertThat(response.totalPages()).isEqualTo(3);
     }
 
     // ---------- helpers ----------

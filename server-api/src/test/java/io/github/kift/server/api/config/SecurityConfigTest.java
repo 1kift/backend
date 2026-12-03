@@ -243,6 +243,34 @@ class SecurityConfigTest {
                 .andExpect(jsonPath("$.error.errors[0].field").value("currentPassword"));
     }
 
+    @Test
+    void 회원_목록은_비로그인이면_401_일반_사용자면_403_관리자면_200() throws Exception {
+        given(userService.search(any())).willReturn(PageResponse.of(List.of(), 0, 20, 0));
+
+        mockMvc.perform(get("/api/v1/users"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/users").header(HttpHeaders.AUTHORIZATION, bearer(accessToken())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/users").param("name", "홍").param("withdrawn", "true")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(adminAccessToken())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+    }
+
+    @Test
+    void 일반_사용자도_내_정보는_조회할_수_있다() throws Exception {
+        mockMvc.perform(get("/api/v1/users/me").header(HttpHeaders.AUTHORIZATION, bearer(accessToken())))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void 회원_목록_검색_조건이_잘못되면_400() throws Exception {
+        mockMvc.perform(get("/api/v1/users").param("size", "101")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(adminAccessToken())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
+    }
+
     // ---------- 이벤트 ----------
 
     @Test
