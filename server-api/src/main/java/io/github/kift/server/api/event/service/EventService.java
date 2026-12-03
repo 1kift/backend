@@ -7,6 +7,7 @@ import io.github.kift.domain.product.entity.ProductEntity;
 import io.github.kift.domain.product.repository.ProductRepository;
 import io.github.kift.server.api.event.dto.EventCreateRequest;
 import io.github.kift.server.api.event.dto.EventResponse;
+import io.github.kift.server.api.event.dto.EventUpdateRequest;
 import io.github.kift.server.api.event.exception.EventErrorCode;
 import io.github.kift.server.api.product.exception.ProductErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -50,6 +51,73 @@ public class EventService {
         );
 
         return EventResponse.from(eventRepository.save(event), product);
+    }
+
+    /**
+     * 시작 전 이벤트만 수정할 수 있다.
+     * 이벤트에 배정했던 재고를 기존 상품에 돌려주고, 새 재고를 (같거나 바뀐) 상품에서 다시 뺀다.
+     * 락 순서: 이벤트 -> 상품(id 오름차순). 순서를 고정해 데드락을 막는다.
+     */
+    @Transactional
+    public EventResponse update(String eventId, EventUpdateRequest request) {
+        EventEntity event = eventRepository.findForUpdateByEventId(eventId)
+                .orElseThrow(() -> new BusinessException(EventErrorCode.EVENT_NOT_FOUND));
+
+        if (event.isStarted(LocalDateTime.now())) {
+            throw new BusinessException(EventErrorCode.EVENT_ALREADY_STARTED);
+        }
+
+        validatePeriod(request.openAt(), request.closeAt());
+
+        Long newProductId = productRepository.findIdByCodeAndDeletedFalse(request.productCode())
+                .orElseThrow(() -> new BusinessException(ProductErrorCode.PRODUCT_NOT_FOUND));
+        Long oldProductId = event.getProductId();
+
+        ProductEntity newProduct;
+        if (newProductId.equals(oldProductId)) {
+            newProduct = lockProduct(newProductId);
+
+            // 기존에 배정했던 재고를 돌려받았다고 보고 검사한다.
+            if (request.stock() > newProduct.getStock() + event.getTotalStock()) {
+                throw new BusinessException(EventErrorCode.INSUFFICIENT_PRODUCT_STOCK);
+            }
+            newProduct.increaseStock(event.getTotalStock());
+        } else {
+            ProductEntity oldProduct;
+            if (oldProductId < newProductId) {
+                oldProduct = lockProduct(oldProductId);
+                newProduct = lockProduct(newProductId);
+            } else {
+                newProduct = lockProduct(newProductId);
+                oldProduct = lockProduct(oldProductId);
+            }
+
+            // id 조회와 락 사이에 삭제됐을 수 있다.
+            if (newProduct.isDeleted()) {
+                throw new BusinessException(ProductErrorCode.PRODUCT_NOT_FOUND);
+            }
+            if (request.stock() > newProduct.getStock()) {
+                throw new BusinessException(EventErrorCode.INSUFFICIENT_PRODUCT_STOCK);
+            }
+            oldProduct.increaseStock(event.getTotalStock());
+        }
+
+        newProduct.decreaseStock(request.stock());
+
+        event.update(
+                newProduct.getId(),
+                request.price(),
+                request.stock(),
+                request.openAt(),
+                request.closeAt()
+        );
+
+        return EventResponse.from(event, newProduct);
+    }
+
+    private ProductEntity lockProduct(Long productId) {
+        return productRepository.findForUpdateById(productId)
+                .orElseThrow(() -> new BusinessException(ProductErrorCode.PRODUCT_NOT_FOUND));
     }
 
     private void validatePeriod(LocalDateTime openAt, LocalDateTime closeAt) {

@@ -26,6 +26,11 @@ public interface ProductRepository extends JpaRepository<ProductEntity, Long> {
     @Query("SELECT p FROM ProductEntity p WHERE p.code = :code AND p.deleted = false")
     Optional<ProductEntity> findForUpdateByCodeAndDeletedFalse(@Param("code") String code);
 
+    // 엔티티를 불러오지 않고 id 만 조회한다.
+    // 이벤트 수정에서 두 상품의 락을 id 순서로 잡기 위해 쓴다 (엔티티를 먼저 불러오면 락 조회 후에도 예전 값이 남는다).
+    @Query("SELECT p.id FROM ProductEntity p WHERE p.code = :code AND p.deleted = false")
+    Optional<Long> findIdByCodeAndDeletedFalse(@Param("code") String code);
+
     // 이벤트 수정/삭제로 재고를 돌려줄 때 쓴다. 삭제된 상품에도 돌려준다.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM ProductEntity p WHERE p.id = :id")

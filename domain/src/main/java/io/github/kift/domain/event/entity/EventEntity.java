@@ -57,4 +57,19 @@ public class EventEntity extends BaseEntity {
         event.status = EventStatus.OPEN;
         return event;
     }
+
+    // 시작 전에만 수정할 수 있다. 시작 전에는 팔린 수량이 없으므로 남은 재고도 새 재고로 맞춘다.
+    public void update(Long productId, int price, int stock,
+                       LocalDateTime openAt, LocalDateTime closeAt) {
+        this.productId = productId;
+        this.price = price;
+        this.totalStock = stock;
+        this.remainingStock = stock;
+        this.openAt = openAt;
+        this.closeAt = closeAt;
+    }
+
+    public boolean isStarted(LocalDateTime now) {
+        return !now.isBefore(openAt);
+    }
 }
