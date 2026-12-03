@@ -46,24 +46,16 @@ class ProductServiceTest {
     @InjectMocks ProductService productService;
 
     private final ProductCreateRequest createRequest =
-            new ProductCreateRequest(CODE, "기프티콘", 1500, 1000, 100);
+            new ProductCreateRequest(CODE, "기프티콘", 1500, 100);
 
     private final ProductUpdateRequest updateRequest =
-            new ProductUpdateRequest("새 기프티콘", 2000, 1800, 50);
+            new ProductUpdateRequest("새 기프티콘", 2000, 50);
 
     @Test
     void 등록_시_상품_코드가_중복이면_DUPLICATE_PRODUCT_CODE() {
         given(productRepository.existsByCode(CODE)).willReturn(true);
 
         assertErrorCode(() -> productService.create(createRequest), ProductErrorCode.DUPLICATE_PRODUCT_CODE);
-        verify(productRepository, never()).saveAndFlush(any());
-    }
-
-    @Test
-    void 등록_시_판매가가_정가보다_크면_INVALID_PRICE() {
-        ProductCreateRequest request = new ProductCreateRequest(CODE, "기프티콘", 1000, 1500, 100);
-
-        assertErrorCode(() -> productService.create(request), ProductErrorCode.INVALID_PRICE);
         verify(productRepository, never()).saveAndFlush(any());
     }
 
@@ -80,7 +72,7 @@ class ProductServiceTest {
 
         ProductResponse response = productService.create(createRequest);
 
-        assertThat(response).isEqualTo(new ProductResponse(CODE, "기프티콘", 1500, 1000, 100));
+        assertThat(response).isEqualTo(new ProductResponse(CODE, "기프티콘", 1500, 100));
         verify(productRepository).saveAndFlush(any());
     }
 
@@ -92,24 +84,13 @@ class ProductServiceTest {
     }
 
     @Test
-    void 수정_시_판매가가_정가보다_크면_INVALID_PRICE_이고_값은_그대로다() {
-        ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 1000, 100);
-        given(productRepository.findByCodeAndDeletedFalse(CODE)).willReturn(Optional.of(product));
-        ProductUpdateRequest request = new ProductUpdateRequest("새 이름", 1000, 1500, 50);
-
-        assertErrorCode(() -> productService.update(CODE, request), ProductErrorCode.INVALID_PRICE);
-        assertThat(product.getName()).isEqualTo("기프티콘");
-        assertThat(product.getSellPrice()).isEqualTo(1000);
-    }
-
-    @Test
     void 수정하면_코드는_유지하고_나머지_값을_바꿔_응답한다() {
-        ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 1000, 100);
+        ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 100);
         given(productRepository.findByCodeAndDeletedFalse(CODE)).willReturn(Optional.of(product));
 
         ProductResponse response = productService.update(CODE, updateRequest);
 
-        assertThat(response).isEqualTo(new ProductResponse(CODE, "새 기프티콘", 2000, 1800, 50));
+        assertThat(response).isEqualTo(new ProductResponse(CODE, "새 기프티콘", 2000, 50));
         assertThat(product.getName()).isEqualTo("새 기프티콘");
     }
 
@@ -123,7 +104,7 @@ class ProductServiceTest {
 
     @Test
     void 삭제하면_row_를_지우지_않고_deleted_를_true_로_바꾼다() {
-        ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 1000, 100);
+        ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 100);
         given(productRepository.findByCodeAndDeletedFalse(CODE)).willReturn(Optional.of(product));
 
         productService.delete(CODE);
@@ -149,7 +130,7 @@ class ProductServiceTest {
 
     @Test
     void 복구_시_삭제되지_않은_상품이면_PRODUCT_NOT_DELETED_이고_상태는_그대로다() {
-        ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 1000, 100);
+        ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 100);
         given(productRepository.findByCode(CODE)).willReturn(Optional.of(product));
 
         assertErrorCode(() -> productService.restore(CODE), ProductErrorCode.PRODUCT_NOT_DELETED);
@@ -158,19 +139,19 @@ class ProductServiceTest {
 
     @Test
     void 삭제된_상품을_복구하면_deleted_가_false_가_되고_상품_정보를_돌려준다() {
-        ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 1000, 100);
+        ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 100);
         product.delete();
         given(productRepository.findByCode(CODE)).willReturn(Optional.of(product));
 
         ProductResponse response = productService.restore(CODE);
 
         assertThat(product.isDeleted()).isFalse();
-        assertThat(response).isEqualTo(new ProductResponse(CODE, "기프티콘", 1500, 1000, 100));
+        assertThat(response).isEqualTo(new ProductResponse(CODE, "기프티콘", 1500, 100));
     }
 
     @Test
     void 단건_조회_시_삭제된_상품도_조회된다() {
-        ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 1000, 100);
+        ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 100);
         product.delete();
         given(productRepository.findByCode(CODE)).willReturn(Optional.of(product));
 
@@ -182,15 +163,14 @@ class ProductServiceTest {
 
     @Test
     void 단건_조회하면_상품_정보를_돌려준다() {
-        ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 1000, 100);
+        ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 100);
         given(productRepository.findByCode(CODE)).willReturn(Optional.of(product));
 
         ProductDetailResponse response = productService.get(CODE);
 
         assertThat(response.code()).isEqualTo(CODE);
         assertThat(response.name()).isEqualTo("기프티콘");
-        assertThat(response.originalPrice()).isEqualTo(1500);
-        assertThat(response.sellPrice()).isEqualTo(1000);
+        assertThat(response.price()).isEqualTo(1500);
         assertThat(response.stock()).isEqualTo(100);
         assertThat(response.deleted()).isFalse();
     }
@@ -205,7 +185,7 @@ class ProductServiceTest {
         verify(productRepository).search(isNull(), eq(false), pageable.capture());
         assertThat(pageable.getValue().getPageNumber()).isZero();
         assertThat(pageable.getValue().getPageSize()).isEqualTo(20);
-        assertThat(pageable.getValue().getSort()).isEqualTo(Sort.by(Sort.Direction.DESC, "id"));
+        assertThat(pageable.getValue().getSort()).isEqualTo(Sort.by(Sort.Direction.ASC, "code"));
     }
 
     @Test
@@ -222,7 +202,7 @@ class ProductServiceTest {
 
     @Test
     void 목록_조회_결과를_페이지_응답으로_변환한다() {
-        ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 1000, 100);
+        ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 100);
         PageRequest request = PageRequest.of(0, 1, Sort.by(Sort.Direction.DESC, "id"));
         given(productRepository.search(any(), anyBoolean(), any()))
                 .willReturn(new PageImpl<>(List.of(product), request, 3));

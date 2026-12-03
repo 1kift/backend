@@ -3,10 +3,13 @@ package io.github.kift.server.api.config;
 import io.github.kift.common.security.config.JwtConfig;
 import io.github.kift.common.security.jwt.JWTUtil;
 import io.github.kift.common.web.config.WebConfig;
+import io.github.kift.common.web.response.PageResponse;
 import io.github.kift.domain.user.entity.UserEntity;
 import io.github.kift.server.api.auth.controller.AuthController;
 import io.github.kift.server.api.auth.service.AuthService;
 import io.github.kift.server.api.auth.userdetails.CustomUserDetails;
+import io.github.kift.server.api.event.controller.EventController;
+import io.github.kift.server.api.event.service.EventService;
 import io.github.kift.server.api.user.controller.UserController;
 import io.github.kift.server.api.user.service.UserService;
 import io.jsonwebtoken.Jwts;
@@ -30,10 +33,13 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.util.Date;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -45,7 +51,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest
 @ContextConfiguration(classes = {
         SecurityConfig.class, JwtConfig.class, WebConfig.class,
-        AuthController.class, UserController.class
+        AuthController.class, UserController.class, EventController.class
 })
 @TestPropertySource(properties = {
         "kift.jwt.access-exp-min=30",
@@ -56,8 +62,10 @@ class SecurityConfigTest {
 
     static final String SECRET = "a2lmdC10ZXN0LXNlY3JldC1rZXktMDEyMzQ1Njc4OWFiY2RlZg==";
     static final String EMAIL = "user@kift.io";
+    static final String ADMIN_EMAIL = "admin@kift.io";
     static final String PASSWORD = "password1!";
     static final String PROTECTED_URL = "/api/v1/users/test";
+    static final String EVENT_ID = "6f1c2b9a-0000-4000-8000-000000000001";
 
     @Autowired MockMvc mockMvc;
     @Autowired JWTUtil jwtUtil;
@@ -67,13 +75,18 @@ class SecurityConfigTest {
     @MockitoBean UserDetailsService userDetailsService;
     @MockitoBean AuthService authService;
     @MockitoBean UserService userService;
+    @MockitoBean EventService eventService;
 
     @BeforeEach
     void setUp() {
         UserEntity user = UserEntity.create(EMAIL, passwordEncoder.encode(PASSWORD), "홍길동", "길동", "01012345678");
+        UserEntity admin = UserEntity.createAdmin(ADMIN_EMAIL, passwordEncoder.encode(PASSWORD), "관리자", "관리", "01087654321");
         given(userDetailsService.loadUserByUsername(anyString())).willAnswer(invocation -> {
             if (EMAIL.equals(invocation.getArgument(0))) {
                 return new CustomUserDetails(user);
+            }
+            if (ADMIN_EMAIL.equals(invocation.getArgument(0))) {
+                return new CustomUserDetails(admin);
             }
             throw new UsernameNotFoundException(invocation.getArgument(0));
         });
@@ -165,6 +178,38 @@ class SecurityConfigTest {
                 .andExpect(jsonPath("$.error.errors.length()").value(4));
     }
 
+    // ---------- 이벤트 ----------
+
+    @Test
+    void 이벤트_목록과_다음_이벤트는_비로그인으로_조회할_수_있다() throws Exception {
+        given(eventService.search(any())).willReturn(PageResponse.of(List.of(), 0, 20, 0));
+
+        mockMvc.perform(get("/api/v1/events"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/events/upcoming"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void 이벤트_단건_조회는_비로그인이면_401() throws Exception {
+        mockMvc.perform(get("/api/v1/events/" + EVENT_ID))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void 이벤트_단건_조회는_일반_사용자면_403_관리자면_200() throws Exception {
+        mockMvc.perform(get("/api/v1/events/" + EVENT_ID).header(HttpHeaders.AUTHORIZATION, bearer(accessToken())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/events/" + EVENT_ID).header(HttpHeaders.AUTHORIZATION, bearer(adminAccessToken())))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void 이벤트_삭제는_일반_사용자면_403() throws Exception {
+        mockMvc.perform(delete("/api/v1/events/" + EVENT_ID).header(HttpHeaders.AUTHORIZATION, bearer(accessToken())))
+                .andExpect(status().isForbidden());
+    }
+
     // ---------- 로그인 ----------
 
     @Test
@@ -254,6 +299,10 @@ class SecurityConfigTest {
 
     private String accessToken() {
         return jwtUtil.createAccessToken(EMAIL, "홍길동", "USER");
+    }
+
+    private String adminAccessToken() {
+        return jwtUtil.createAccessToken(ADMIN_EMAIL, "관리자", "ADMIN");
     }
 
     private static String expiredToken() {

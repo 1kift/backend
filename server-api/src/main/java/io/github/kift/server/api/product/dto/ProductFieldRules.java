@@ -20,13 +20,9 @@ public final class ProductFieldRules {
     public static final int NAME_MAX = 20;
     public static final String NAME_MESSAGE = "상품명은 20자 이하여야 합니다.";
 
-    // originalPrice : 0 이상
-    public static final String ORIGINAL_PRICE_REQUIRED = "정가는 필수입니다.";
-    public static final String ORIGINAL_PRICE_MESSAGE = "정가는 0 이상이어야 합니다.";
-
-    // sellPrice : 0 이상 (정가보다 클 수 없다는 규칙은 ProductService 에서 검사한다)
-    public static final String SELL_PRICE_REQUIRED = "판매가는 필수입니다.";
-    public static final String SELL_PRICE_MESSAGE = "판매가는 0 이상이어야 합니다.";
+    // price : 0 이상 (정가. 실제 판매가는 이벤트에서 정한다)
+    public static final String PRICE_REQUIRED = "가격은 필수입니다.";
+    public static final String PRICE_MESSAGE = "가격은 0 이상이어야 합니다.";
 
     // stock : 0 이상
     public static final String STOCK_REQUIRED = "재고는 필수입니다.";

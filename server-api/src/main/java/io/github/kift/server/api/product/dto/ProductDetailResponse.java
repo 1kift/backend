@@ -11,8 +11,7 @@ import java.time.LocalDateTime;
 public record ProductDetailResponse(
         String code,
         String name,
-        int originalPrice,
-        int sellPrice,
+        int price,
         int stock,
         boolean deleted,
         LocalDateTime createdAt,
@@ -23,8 +22,7 @@ public record ProductDetailResponse(
         return new ProductDetailResponse(
                 product.getCode(),
                 product.getName(),
-                product.getOriginalPrice(),
-                product.getSellPrice(),
+                product.getPrice(),
                 product.getStock(),
                 product.isDeleted(),
                 product.getCreatedAt(),

@@ -42,11 +42,11 @@ public class DataInitializer implements ApplicationRunner {
         userRepository.save(admin1);
 
         ProductEntity p1 =
-                ProductEntity.create("A001", "커피 기프티콘", 5000, 1000, 10);
+                ProductEntity.create("A001", "커피 기프티콘", 5000, 10);
         productRepository.save(p1);
 
         ProductEntity p2 =
-                ProductEntity.create("A002", "치킨 기프티콘", 30000, 1000, 5);
+                ProductEntity.create("A002", "치킨 기프티콘", 30000, 5);
         productRepository.save(p2);
     }
 }

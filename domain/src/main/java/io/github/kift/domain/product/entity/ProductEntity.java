@@ -23,34 +23,37 @@ public class ProductEntity extends BaseEntity {
     private String name;
 
     @Column(nullable = false)
-    private int originalPrice;
-
-    @Column(nullable = false)
-    private int sellPrice;
+    private int price;
 
     @Column(nullable = false)
     private int stock;
 
-    // 소프트 삭제: 주문(OrderEntity.productId)이 상품을 참조하므로 row 를 지우지 않는다.
     @Column(nullable = false)
     private boolean deleted;
 
-    public static ProductEntity create(String code, String name, int originalPrice, int sellPrice, int stock) {
+    public static ProductEntity create(String code, String name, int price, int stock) {
         ProductEntity product = new ProductEntity();
         product.code = code;
         product.name = name;
-        product.originalPrice = originalPrice;
-        product.sellPrice = sellPrice;
+        product.price = price;
         product.stock = stock;
         return product;
     }
 
-    // 상품 코드는 식별용이라 수정하지 않는다.
-    public void update(String name, int originalPrice, int sellPrice, int stock) {
+    public void update(String name, int price, int stock) {
         this.name = name;
-        this.originalPrice = originalPrice;
-        this.sellPrice = sellPrice;
+        this.price = price;
         this.stock = stock;
+    }
+
+    // 이벤트에 재고를 배정할 때 쓴다. 재고가 충분한지는 호출하는 쪽에서 검사한다.
+    public void decreaseStock(int quantity) {
+        this.stock -= quantity;
+    }
+
+    // 이벤트 수정/삭제로 배정했던 재고를 돌려받을 때 쓴다.
+    public void increaseStock(int quantity) {
+        this.stock += quantity;
     }
 
     public void delete() {

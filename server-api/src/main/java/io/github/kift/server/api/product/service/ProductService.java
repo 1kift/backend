@@ -29,8 +29,6 @@ public class ProductService {
 
     @Transactional
     public ProductResponse create(ProductCreateRequest request) {
-        validatePrice(request.originalPrice(), request.sellPrice());
-
         if (productRepository.existsByCode(request.code())) {
             throw new BusinessException(ProductErrorCode.DUPLICATE_PRODUCT_CODE);
         }
@@ -38,8 +36,7 @@ public class ProductService {
         ProductEntity product = ProductEntity.create(
                 request.code(),
                 request.name(),
-                request.originalPrice(),
-                request.sellPrice(),
+                request.price(),
                 request.stock()
         );
 
@@ -76,12 +73,9 @@ public class ProductService {
     public ProductResponse update(String code, ProductUpdateRequest request) {
         ProductEntity product = findProduct(code);
 
-        validatePrice(request.originalPrice(), request.sellPrice());
-
         product.update(
                 request.name(),
-                request.originalPrice(),
-                request.sellPrice(),
+                request.price(),
                 request.stock()
         );
 
@@ -110,11 +104,5 @@ public class ProductService {
     private ProductEntity findProduct(String code) {
         return productRepository.findByCodeAndDeletedFalse(code)
                 .orElseThrow(() -> new BusinessException(ProductErrorCode.PRODUCT_NOT_FOUND));
-    }
-
-    private void validatePrice(int originalPrice, int sellPrice) {
-        if (sellPrice > originalPrice) {
-            throw new BusinessException(ProductErrorCode.INVALID_PRICE);
-        }
     }
 }

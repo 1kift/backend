@@ -16,13 +16,9 @@ public record ProductUpdateRequest(
         @Size(max = NAME_MAX, message = NAME_MESSAGE)
         String name,
 
-        @NotNull(message = ORIGINAL_PRICE_REQUIRED)
-        @PositiveOrZero(message = ORIGINAL_PRICE_MESSAGE)
-        Integer originalPrice,
-
-        @NotNull(message = SELL_PRICE_REQUIRED)
-        @PositiveOrZero(message = SELL_PRICE_MESSAGE)
-        Integer sellPrice,
+        @NotNull(message = PRICE_REQUIRED)
+        @PositiveOrZero(message = PRICE_MESSAGE)
+        Integer price,
 
         @NotNull(message = STOCK_REQUIRED)
         @PositiveOrZero(message = STOCK_MESSAGE)
