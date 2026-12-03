@@ -45,4 +45,15 @@ public class UserEntity extends BaseEntity {
         user.role = UserRole.USER;
         return user;
     }
+
+    public static UserEntity createAdmin(String email, String password, String name, String nickname, String phone) {
+        UserEntity user = new UserEntity();
+        user.email = email;
+        user.password = password;
+        user.name = name;
+        user.nickname = nickname;
+        user.phone = phone;
+        user.role = UserRole.ADMIN;
+        return user;
+    }
 }

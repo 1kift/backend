@@ -137,16 +137,7 @@ class ProductServiceTest {
     void 단건_조회_시_상품이_없으면_PRODUCT_NOT_FOUND() {
         given(productRepository.findByCode(CODE)).willReturn(Optional.empty());
 
-        assertErrorCode(() -> productService.get(CODE, true), ProductErrorCode.PRODUCT_NOT_FOUND);
-    }
-
-    @Test
-    void 단건_조회_시_삭제된_상품은_includeDeleted_가_false_면_PRODUCT_NOT_FOUND() {
-        ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 1000, 100);
-        product.delete();
-        given(productRepository.findByCode(CODE)).willReturn(Optional.of(product));
-
-        assertErrorCode(() -> productService.get(CODE, false), ProductErrorCode.PRODUCT_NOT_FOUND);
+        assertErrorCode(() -> productService.get(CODE), ProductErrorCode.PRODUCT_NOT_FOUND);
     }
 
     @Test
@@ -178,12 +169,12 @@ class ProductServiceTest {
     }
 
     @Test
-    void 단건_조회_시_삭제된_상품도_includeDeleted_가_true_면_조회된다() {
+    void 단건_조회_시_삭제된_상품도_조회된다() {
         ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 1000, 100);
         product.delete();
         given(productRepository.findByCode(CODE)).willReturn(Optional.of(product));
 
-        ProductDetailResponse response = productService.get(CODE, true);
+        ProductDetailResponse response = productService.get(CODE);
 
         assertThat(response.code()).isEqualTo(CODE);
         assertThat(response.deleted()).isTrue();
@@ -194,7 +185,7 @@ class ProductServiceTest {
         ProductEntity product = ProductEntity.create(CODE, "기프티콘", 1500, 1000, 100);
         given(productRepository.findByCode(CODE)).willReturn(Optional.of(product));
 
-        ProductDetailResponse response = productService.get(CODE, false);
+        ProductDetailResponse response = productService.get(CODE);
 
         assertThat(response.code()).isEqualTo(CODE);
         assertThat(response.name()).isEqualTo("기프티콘");
