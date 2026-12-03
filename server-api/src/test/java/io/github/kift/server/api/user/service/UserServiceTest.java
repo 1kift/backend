@@ -4,7 +4,9 @@ import io.github.kift.common.web.exception.BusinessException;
 import io.github.kift.common.web.exception.ErrorCode;
 import io.github.kift.domain.user.entity.UserEntity;
 import io.github.kift.domain.user.repository.UserRepository;
+import io.github.kift.server.api.auth.exception.AuthErrorCode;
 import io.github.kift.server.api.user.dto.MyInfoResponse;
+import io.github.kift.server.api.user.dto.UserUpdateRequest;
 import io.github.kift.server.api.user.exception.UserErrorCode;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
@@ -12,6 +14,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.Optional;
@@ -19,7 +22,11 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class UserServiceTest {
@@ -77,7 +84,85 @@ class UserServiceTest {
         assertError(() -> userService.verifyPassword(USER_ID, "password1!"), UserErrorCode.USER_NOT_FOUND);
     }
 
+    // ---------- 내 정보 수정 ----------
+
+    @Test
+    void 내_정보를_수정한다() {
+        givenActiveUserWithPassword();
+        given(userRepository.existsByNickname("새닉네임")).willReturn(false);
+        given(userRepository.existsByPhone("01099998888")).willReturn(false);
+
+        MyInfoResponse response = userService.updateMyInfo(USER_ID, update("김철수", "새닉네임", "01099998888"));
+
+        assertThat(user.getName()).isEqualTo("김철수");
+        assertThat(response.nickname()).isEqualTo("새닉네임");
+        assertThat(response.phone()).isEqualTo("01099998888");
+        assertThat(response.email()).isEqualTo("user@kift.io");
+        verify(userRepository).flush();
+    }
+
+    @Test
+    void 닉네임과_휴대전화가_그대로면_중복_검사를_하지_않는다() {
+        givenActiveUserWithPassword();
+
+        userService.updateMyInfo(USER_ID, update("김철수", "길동", "01012345678"));
+
+        verify(userRepository, never()).existsByNickname(anyString());
+        verify(userRepository, never()).existsByPhone(anyString());
+        assertThat(user.getName()).isEqualTo("김철수");
+    }
+
+    @Test
+    void 수정할_때_비밀번호가_틀리면_INVALID_PASSWORD() {
+        given(userRepository.findByIdAndDeletedFalse(USER_ID)).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("wrong", "hashed")).willReturn(false);
+
+        assertError(() -> userService.updateMyInfo(USER_ID,
+                        new UserUpdateRequest("wrong", "김철수", "길동", "01012345678")),
+                UserErrorCode.INVALID_PASSWORD);
+        assertThat(user.getName()).isEqualTo("홍길동");
+    }
+
+    @Test
+    void 바꾼_닉네임이_중복이면_DUPLICATE_NICKNAME() {
+        givenActiveUserWithPassword();
+        given(userRepository.existsByNickname("관리")).willReturn(true);
+
+        assertError(() -> userService.updateMyInfo(USER_ID, update("홍길동", "관리", "01012345678")),
+                AuthErrorCode.DUPLICATE_NICKNAME);
+        assertThat(user.getNickname()).isEqualTo("길동");
+    }
+
+    @Test
+    void 바꾼_휴대전화가_중복이면_DUPLICATE_PHONE() {
+        givenActiveUserWithPassword();
+        given(userRepository.existsByPhone("01087654321")).willReturn(true);
+
+        assertError(() -> userService.updateMyInfo(USER_ID, update("홍길동", "길동", "01087654321")),
+                AuthErrorCode.DUPLICATE_PHONE);
+        assertThat(user.getPhone()).isEqualTo("01012345678");
+    }
+
+    @Test
+    void 동시_수정으로_unique_제약에_걸리면_DUPLICATE_USER() {
+        givenActiveUserWithPassword();
+        given(userRepository.existsByNickname("새닉네임")).willReturn(false);
+        willThrow(new DataIntegrityViolationException("dup")).given(userRepository).flush();
+
+        assertError(() -> userService.updateMyInfo(USER_ID, update("홍길동", "새닉네임", "01012345678")),
+                AuthErrorCode.DUPLICATE_USER);
+    }
+
     // ---------- helpers ----------
+
+    private void givenActiveUserWithPassword() {
+        given(userRepository.findByIdAndDeletedFalse(USER_ID)).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("password1!", "hashed")).willReturn(true);
+    }
+
+    private static UserUpdateRequest update(String name, String nickname, String phone) {
+        return new UserUpdateRequest("password1!", name, nickname, phone);
+    }
 
     private static void assertError(ThrowingCallable call, ErrorCode expected) {
         assertThatThrownBy(call)

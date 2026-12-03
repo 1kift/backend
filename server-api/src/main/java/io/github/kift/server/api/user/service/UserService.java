@@ -3,9 +3,12 @@ package io.github.kift.server.api.user.service;
 import io.github.kift.common.web.exception.BusinessException;
 import io.github.kift.domain.user.entity.UserEntity;
 import io.github.kift.domain.user.repository.UserRepository;
+import io.github.kift.server.api.auth.exception.AuthErrorCode;
 import io.github.kift.server.api.user.dto.MyInfoResponse;
+import io.github.kift.server.api.user.dto.UserUpdateRequest;
 import io.github.kift.server.api.user.exception.UserErrorCode;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +31,31 @@ public class UserService {
      */
     public void verifyPassword(Long userId, String password) {
         checkPassword(findActiveUser(userId), password);
+    }
+
+    @Transactional
+    public MyInfoResponse updateMyInfo(Long userId, UserUpdateRequest request) {
+        UserEntity user = findActiveUser(userId);
+        checkPassword(user, request.currentPassword());
+
+        // 바뀐 값만 검사한다. 바뀐 새 값은 내 row 에 없으므로 전체 대상으로 검사해도 본인과 겹치지 않는다.
+        if (!user.getNickname().equals(request.nickname()) && userRepository.existsByNickname(request.nickname())) {
+            throw new BusinessException(AuthErrorCode.DUPLICATE_NICKNAME);
+        }
+        if (!user.getPhone().equals(request.phone()) && userRepository.existsByPhone(request.phone())) {
+            throw new BusinessException(AuthErrorCode.DUPLICATE_PHONE);
+        }
+
+        user.updateProfile(request.name(), request.nickname(), request.phone());
+
+        try {
+            // 중복 검사 이후 같은 값으로 동시에 수정/가입하면 unique 제약에서 걸린다. flush 해서 여기서 잡는다.
+            userRepository.flush();
+        } catch (DataIntegrityViolationException e) {
+            throw new BusinessException(AuthErrorCode.DUPLICATE_USER);
+        }
+
+        return MyInfoResponse.from(user);
     }
 
     // 탈퇴 회원은 없는 회원으로 취급한다.

@@ -65,4 +65,11 @@ public class UserEntity extends BaseEntity {
         user.role = UserRole.ADMIN;
         return user;
     }
+
+    // email 은 변경할 수 없다. nickname/phone 중복 여부는 호출하는 쪽에서 검사한다.
+    public void updateProfile(String name, String nickname, String phone) {
+        this.name = name;
+        this.nickname = nickname;
+        this.phone = phone;
+    }
 }

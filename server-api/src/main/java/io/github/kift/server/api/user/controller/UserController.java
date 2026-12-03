@@ -4,6 +4,7 @@ import io.github.kift.common.web.response.ApiResponse;
 import io.github.kift.server.api.auth.userdetails.CustomUserDetails;
 import io.github.kift.server.api.user.dto.MyInfoResponse;
 import io.github.kift.server.api.user.dto.PasswordVerifyRequest;
+import io.github.kift.server.api.user.dto.UserUpdateRequest;
 import io.github.kift.server.api.user.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +27,13 @@ public class UserController {
     @ResponseStatus(HttpStatus.OK)
     public ApiResponse<MyInfoResponse> getMyInfo(@AuthenticationPrincipal CustomUserDetails principal) {
         return ApiResponse.ok(userService.getMyInfo(principal.getUser().getId()), "회원 정보가 조회되었습니다.");
+    }
+
+    @PutMapping("/me")
+    @ResponseStatus(HttpStatus.OK)
+    public ApiResponse<MyInfoResponse> updateMyInfo(@AuthenticationPrincipal CustomUserDetails principal,
+                                                    @RequestBody @Valid UserUpdateRequest request) {
+        return ApiResponse.ok(userService.updateMyInfo(principal.getUser().getId(), request), "회원 정보가 수정되었습니다.");
     }
 
     // 일치하면 200, 불일치하면 400 INVALID_PASSWORD.

@@ -42,6 +42,7 @@ import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /**
@@ -210,6 +211,21 @@ class SecurityConfigTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true));
+    }
+
+    @Test
+    void 내_정보_수정_입력값이_잘못되면_400_과_필드_에러() throws Exception {
+        // currentPassword 누락, name 공백, phone 형식 오류
+        String body = """
+                {"name":"","nickname":"길동","phone":"010-1234-5678"}
+                """;
+
+        mockMvc.perform(put("/api/v1/users/me").contentType(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(accessToken()))
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.error.errors.length()").value(3));
     }
 
     // ---------- 이벤트 ----------
