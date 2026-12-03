@@ -15,10 +15,10 @@ import java.util.UUID;
 public class ChatService {
     private final ChatHistoryRepository chatHistoryRepository;
 
-    public void sendMessage(ChatMessageRequest request) {
+    public void sendMessage(String nickname, ChatMessageRequest request) {
         ChatMessageResponse response = new ChatMessageResponse(
                 UUID.randomUUID().toString(),
-                request.getNickname(),
+                nickname,
                 request.getContent(),
                 LocalDateTime.now(ZoneId.of("Asia/Seoul"))
         );

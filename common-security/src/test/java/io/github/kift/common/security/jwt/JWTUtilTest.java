@@ -23,13 +23,14 @@ class JWTUtilTest {
 
     @Test
     void access_토큰을_생성하고_파싱한다() {
-        String token = jwtUtil.createAccessToken("user@kift.io", "홍길동", "USER");
+        String token = jwtUtil.createAccessToken("user@kift.io", "홍길동", "길동", "USER");
 
         Claims claims = jwtUtil.parseAccessToken(token);
 
         assertThat(claims.getSubject()).isEqualTo("user@kift.io");
         assertThat(claims.get(JWTUtil.CLAIM_TYPE, String.class)).isEqualTo(JWTUtil.TYPE_ACCESS);
         assertThat(claims.get(JWTUtil.CLAIM_NAME, String.class)).isEqualTo("홍길동");
+        assertThat(claims.get(JWTUtil.CLAIM_NICKNAME, String.class)).isEqualTo("길동");
         assertThat(claims.get(JWTUtil.CLAIM_ROLE, String.class)).isEqualTo("USER");
         assertThat(claims.getExpiration()).isAfter(new Date());
     }
@@ -45,7 +46,7 @@ class JWTUtilTest {
     @Test
     void 다른_키로_서명한_토큰은_거부한다() {
         JWTUtil other = new JWTUtil(new JwtProperties(30, 60, OTHER_SECRET));
-        String forged = other.createAccessToken("user@kift.io", "홍길동", "ADMIN");
+        String forged = other.createAccessToken("user@kift.io", "홍길동", "길동", "ADMIN");
 
         assertThatThrownBy(() -> jwtUtil.parseAccessToken(forged))
                 .isInstanceOf(JwtException.class);

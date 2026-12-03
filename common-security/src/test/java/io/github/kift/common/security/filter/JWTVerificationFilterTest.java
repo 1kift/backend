@@ -47,7 +47,7 @@ class JWTVerificationFilterTest {
     @Test
     void 유효한_access_토큰이면_인증_정보를_설정한다() throws Exception {
         MockFilterChain chain = new MockFilterChain();
-        MockHttpServletRequest request = requestWithToken(jwtUtil.createAccessToken(EMAIL, "홍길동", "USER"));
+        MockHttpServletRequest request = requestWithToken(jwtUtil.createAccessToken(EMAIL, "홍길동", "길동", "USER"));
 
         filter.doFilter(request, new MockHttpServletResponse(), chain);
 
@@ -96,7 +96,7 @@ class JWTVerificationFilterTest {
 
     @Test
     void 토큰의_사용자가_없으면_INVALID_TOKEN() throws Exception {
-        assertRejected(jwtUtil.createAccessToken("deleted@kift.io", "탈퇴", "USER"), SecurityErrorCode.INVALID_TOKEN);
+        assertRejected(jwtUtil.createAccessToken("deleted@kift.io", "탈퇴", "탈퇴", "USER"), SecurityErrorCode.INVALID_TOKEN);
     }
 
     private void assertRejected(String token, SecurityErrorCode expected) throws Exception {

@@ -54,7 +54,8 @@
 
 <hr>
 
-<input id="nickname" placeholder="닉네임" maxlength="20">
+<!-- server-api 로그인으로 받은 access 토큰. 비워 두면 읽기 전용으로 접속한다. 바꾼 뒤에는 연결 해제 후 다시 연결한다. -->
+<input id="token" placeholder="access 토큰 (비우면 읽기 전용)" style="width: 60%">
 
 <p id="error"></p>
 <p id="count">채팅 개수: 0</p>
@@ -93,6 +94,15 @@
         brokerURL: `${protocol}://${location.host}/ws/chat`,
         reconnectDelay: 3000
     });
+
+    // 접속(재접속 포함)할 때마다 입력된 토큰을 CONNECT 헤더에 싣는다.
+    client.beforeConnect = function () {
+        const token = document.getElementById("token").value.trim();
+
+        client.connectHeaders = token
+            ? { Authorization: "Bearer " + token }
+            : {};
+    };
 
     // 3. 최초 연결 및 재접속 성공
     client.onConnect = async function () {
@@ -291,16 +301,13 @@
             return;
         }
 
-        const nickname =
-            document.getElementById("nickname").value.trim();
-
         const content =
             document.getElementById("content").value.trim();
 
-        if (!nickname || !content) {
+        if (!content) {
 
             errorBox.textContent =
-                "닉네임과 채팅 내용을 입력하세요.";
+                "채팅 내용을 입력하세요.";
 
             return;
         }
@@ -315,7 +322,6 @@
             },
 
             body: JSON.stringify({
-                nickname: nickname,
                 content: content
             })
         });
