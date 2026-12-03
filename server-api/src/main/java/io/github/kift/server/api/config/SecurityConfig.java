@@ -68,6 +68,8 @@ public class SecurityConfig {
                                 .requestMatchers("/error").permitAll()
                                 .requestMatchers("/api/v1/auth/**").permitAll()
                                 .requestMatchers(HttpMethod.POST, "/api/v1/payments/webhook").permitAll()
+                                // 상품 API 는 조회를 포함해 전부 관리자 전용이다 (사용자에게는 이벤트를 통해 노출된다).
+                                .requestMatchers("/api/v1/products/**").hasRole("ADMIN")
                                 .anyRequest().authenticated())
                 .exceptionHandling(exception ->
                         exception
@@ -83,7 +85,7 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(Arrays.asList("*"));
-        configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
+        configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList("*"));
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

@@ -2,11 +2,14 @@ package io.github.kift.server.chat.config;
 
 import io.github.kift.server.chat.message.redis.ChatRedisSubscriber;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 @Slf4j
 @Configuration
@@ -17,11 +20,33 @@ public class RedisConfig {
         return new ChannelTopic("chat:broadcast");
     }
 
+    // Redis 수신 메시지 순차 처리를 위한 Executor
+    @Bean
+    public ThreadPoolTaskExecutor redisMessageExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setThreadNamePrefix("redis-message-");
+
+        return executor;
+    }
+
+    // Redis 구독 연결 관리를 위한 별도 Executor
+    @Bean
+    public SimpleAsyncTaskExecutor redisSubscriptionExecutor() {
+        return new SimpleAsyncTaskExecutor("redis-subscription-");
+    }
+
     @Bean
     public RedisMessageListenerContainer redisMessageListenerContainer(
             RedisConnectionFactory connectionFactory,
             ChatRedisSubscriber subscriber,
-            ChannelTopic chatChannelTopic) {
+            ChannelTopic chatChannelTopic,
+            @Qualifier("redisMessageExecutor")
+            ThreadPoolTaskExecutor redisMessageExecutor,
+            @Qualifier("redisSubscriptionExecutor")
+            SimpleAsyncTaskExecutor redisSubscriptionExecutor) {
 
         RedisMessageListenerContainer container = new RedisMessageListenerContainer();
 
@@ -36,6 +61,12 @@ public class RedisConfig {
                         error.getClass().getSimpleName()
                 )
         );
+
+        // Redis 수신 메시지 순차 처리
+        container.setTaskExecutor(redisMessageExecutor);
+
+        // Redis 구독 연결과 메시지 처리 스레드 분리
+        container.setSubscriptionExecutor(redisSubscriptionExecutor);
 
         // 구독 연결 복구 시도 간격
         container.setRecoveryInterval(5000L);

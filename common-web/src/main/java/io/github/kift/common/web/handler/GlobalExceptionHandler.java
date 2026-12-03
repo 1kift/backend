@@ -31,16 +31,23 @@ import java.util.List;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    private static final String TYPE_MISMATCH_MESSAGE = "값의 형식이 올바르지 않습니다.";
+
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiResponse<Void>> handleBusiness(BusinessException e) {
         log.debug("비즈니스 예외 : {}", e.getMessage());
         return toResponse(e.getErrorCode(), ErrorResponse.of(e.getErrorCode(), e.getMessage()));
     }
 
+    /**
+     * @RequestBody, @ModelAttribute 객체 검증 실패.
+     * @ModelAttribute 의 타입 변환 실패(예: page=abc)도 여기로 오는데, 기본 메시지가 내부 예외 문구라 바꿔서 내보낸다.
+     */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponse<Void>> handleValidation(MethodArgumentNotValidException e) {
         List<ErrorResponse.FieldError> errors = e.getBindingResult().getFieldErrors().stream()
-                .map(fe -> new ErrorResponse.FieldError(fe.getField(), fe.getDefaultMessage()))
+                .map(fe -> new ErrorResponse.FieldError(
+                        fe.getField(), fe.isBindingFailure() ? TYPE_MISMATCH_MESSAGE : fe.getDefaultMessage()))
                 .toList();
         return toResponse(CommonErrorCode.INVALID_INPUT, ErrorResponse.of(CommonErrorCode.INVALID_INPUT, errors));
     }
@@ -66,7 +73,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiResponse<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
         List<ErrorResponse.FieldError> errors =
-                List.of(new ErrorResponse.FieldError(e.getName(), "값의 형식이 올바르지 않습니다."));
+                List.of(new ErrorResponse.FieldError(e.getName(), TYPE_MISMATCH_MESSAGE));
         return toResponse(CommonErrorCode.INVALID_INPUT, ErrorResponse.of(CommonErrorCode.INVALID_INPUT, errors));
     }
 
