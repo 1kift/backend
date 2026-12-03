@@ -40,16 +40,14 @@ public class ProductController {
 
     @GetMapping
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<PageResponse<ProductDetailResponse>> search(@Valid @ModelAttribute ProductSearchRequest request) {
+    public ApiResponse<PageResponse<ProductDetailResponse>> search(@ModelAttribute @Valid ProductSearchRequest request) {
         return ApiResponse.ok(productService.search(request), "상품 목록이 조회되었습니다.");
     }
 
     @GetMapping("/{code}")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<ProductDetailResponse> get(
-            @PathVariable @Pattern(regexp = CODE_REGEX, message = CODE_MESSAGE) String code,
-            @RequestParam(defaultValue = "false") boolean includeDeleted) {
-        return ApiResponse.ok(productService.get(code, includeDeleted), "상품이 조회되었습니다.");
+    public ApiResponse<ProductDetailResponse> get(@PathVariable @Pattern(regexp = CODE_REGEX, message = CODE_MESSAGE) String code) {
+        return ApiResponse.ok(productService.get(code), "상품이 조회되었습니다.");
     }
 
     @PutMapping("/{code}")

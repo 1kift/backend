@@ -27,7 +27,7 @@ server:
 
 kift:
   jwt:
-    access-exp-min: 1
-    refresh-exp-min: 2
+    access-exp-min: 10
+    refresh-exp-min: 10
     # Base64 로 인코딩된 32바이트(256bit) 이상 키여야 함. server-chat 도 같은 값을 써야 토큰 검증 가능
     secret-key: ${JWT_SECRET_KEY:bqQLOAuUrXT8c6iVcrfqlqQBH45aRATCiu11bhadcVw=}

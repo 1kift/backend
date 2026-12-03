@@ -20,16 +20,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class ProductService {
 
-    // 목록 정렬은 최신 등록순으로 고정한다 (클라이언트가 임의 필드로 정렬하지 못하게).
-    private static final Sort LATEST_FIRST = Sort.by(Sort.Direction.DESC, "id");
+    private static final Sort LATEST_FIRST = Sort.by(Sort.Direction.ASC, "code");
 
     private final ProductRepository productRepository;
 
     @Transactional
     public ProductResponse create(ProductCreateRequest request) {
-
         validatePrice(request.originalPrice(), request.sellPrice());
 
         if (productRepository.existsByCode(request.code())) {
@@ -52,10 +51,7 @@ public class ProductService {
         }
     }
 
-    @Transactional(readOnly = true)
     public PageResponse<ProductDetailResponse> search(ProductSearchRequest request) {
-
-        // 기본값과 검색어 정규화는 ProductSearchRequest 생성 시점에 끝나 있다.
         Page<ProductEntity> result = productRepository.search(
                 request.keyword(),
                 request.includeDeleted(),
@@ -69,11 +65,8 @@ public class ProductService {
         );
     }
 
-    @Transactional(readOnly = true)
-    public ProductDetailResponse get(String code, boolean includeDeleted) {
-
+    public ProductDetailResponse get(String code) {
         ProductEntity product = productRepository.findByCode(code)
-                .filter(p -> includeDeleted || !p.isDeleted())
                 .orElseThrow(() -> new BusinessException(ProductErrorCode.PRODUCT_NOT_FOUND));
 
         return ProductDetailResponse.from(product);
@@ -81,7 +74,6 @@ public class ProductService {
 
     @Transactional
     public ProductResponse update(String code, ProductUpdateRequest request) {
-
         ProductEntity product = findProduct(code);
 
         validatePrice(request.originalPrice(), request.sellPrice());
@@ -103,7 +95,6 @@ public class ProductService {
 
     @Transactional
     public ProductResponse restore(String code) {
-
         ProductEntity product = productRepository.findByCode(code)
                 .orElseThrow(() -> new BusinessException(ProductErrorCode.PRODUCT_NOT_FOUND));
 
