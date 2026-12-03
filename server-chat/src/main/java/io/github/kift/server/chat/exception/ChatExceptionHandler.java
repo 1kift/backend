@@ -41,6 +41,13 @@ public class ChatExceptionHandler {
         return new ChatErrorResponse("INVALID_MESSAGE_FORMAT", "잘못된 메시지 형식입니다.");
     }
 
+    // 비로그인 사용자의 채팅 전송 (연결은 유지한다)
+    @MessageExceptionHandler(ChatUnauthorizedException.class)
+    @SendToUser(destinations = "/queue/errors", broadcast = false)
+    public ChatErrorResponse handleUnauthorizedException(ChatUnauthorizedException exception) {
+        return new ChatErrorResponse("UNAUTHORIZED", exception.getMessage());
+    }
+
     //3. 서버 오류
     @MessageExceptionHandler(Exception.class)
     @SendToUser(destinations = "/queue/errors", broadcast = false)

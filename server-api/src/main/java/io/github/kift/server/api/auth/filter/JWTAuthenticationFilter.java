@@ -84,7 +84,8 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
                                             Authentication authResult) throws IOException {
 
         UserEntity user = ((CustomUserDetails) authResult.getPrincipal()).getUser();
-        String accessToken = jwtUtil.createAccessToken(user.getEmail(), user.getName(), user.getRole().name());
+        String accessToken = jwtUtil.createAccessToken(
+                user.getEmail(), user.getName(), user.getNickname(), user.getRole().name());
 
         responseWriter.write(response, HttpStatus.OK, ApiResponse.ok(Map.of("accessToken", accessToken)));
     }

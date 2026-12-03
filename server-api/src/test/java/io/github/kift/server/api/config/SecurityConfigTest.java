@@ -126,7 +126,7 @@ class SecurityConfigTest {
 
     @Test
     void 토큰의_사용자가_없으면_401_INVALID_TOKEN() throws Exception {
-        String token = jwtUtil.createAccessToken("deleted@kift.io", "탈퇴", "USER");
+        String token = jwtUtil.createAccessToken("deleted@kift.io", "탈퇴", "탈퇴", "USER");
 
         mockMvc.perform(get(PROTECTED_URL).header(HttpHeaders.AUTHORIZATION, bearer(token)))
                 .andExpect(status().isUnauthorized())
@@ -298,11 +298,11 @@ class SecurityConfigTest {
     }
 
     private String accessToken() {
-        return jwtUtil.createAccessToken(EMAIL, "홍길동", "USER");
+        return jwtUtil.createAccessToken(EMAIL, "홍길동", "길동", "USER");
     }
 
     private String adminAccessToken() {
-        return jwtUtil.createAccessToken(ADMIN_EMAIL, "관리자", "ADMIN");
+        return jwtUtil.createAccessToken(ADMIN_EMAIL, "관리자", "관리", "ADMIN");
     }
 
     private static String expiredToken() {

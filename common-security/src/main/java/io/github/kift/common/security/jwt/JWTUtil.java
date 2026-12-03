@@ -21,13 +21,14 @@ import java.util.Map;
  * 토큰 구조
  *   sub  : 사용자 email
  *   type : "access" | "refresh"  (refresh 토큰으로 API 를 호출하지 못하도록 구분)
- *   name, role : access 토큰에만 포함
+ *   name, nickname, role : access 토큰에만 포함
  * </pre>
  */
 public class JWTUtil {
 
     public static final String CLAIM_TYPE = "type";
     public static final String CLAIM_NAME = "name";
+    public static final String CLAIM_NICKNAME = "nickname";
     public static final String CLAIM_ROLE = "role";
 
     static final String TYPE_ACCESS = "access";
@@ -53,8 +54,10 @@ public class JWTUtil {
         this.parser = Jwts.parser().verifyWith(key).build();
     }
 
-    public String createAccessToken(String email, String name, String role) {
-        return create(email, TYPE_ACCESS, accessExp, Map.of(CLAIM_NAME, name, CLAIM_ROLE, role));
+    // nickname 은 DB 가 없는 server-chat 이 채팅 작성자 표시에 쓴다.
+    public String createAccessToken(String email, String name, String nickname, String role) {
+        return create(email, TYPE_ACCESS, accessExp,
+                Map.of(CLAIM_NAME, name, CLAIM_NICKNAME, nickname, CLAIM_ROLE, role));
     }
 
     public String createRefreshToken(String email) {
