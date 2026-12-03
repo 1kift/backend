@@ -26,12 +26,6 @@ public class EventEntity extends BaseEntity {
     private Long productId;
 
     @Column(nullable = false)
-    private LocalDateTime openAt;
-
-    @Column(nullable = false)
-    private LocalDateTime closeAt;
-
-    @Column(nullable = false)
     private int price;
 
     @Column(nullable = false)
@@ -39,6 +33,12 @@ public class EventEntity extends BaseEntity {
 
     @Column(nullable = false)
     private int remainingStock;
+
+    @Column(nullable = false)
+    private LocalDateTime openAt;
+
+    @Column(nullable = false)
+    private LocalDateTime closeAt;
 
     @Enumerated(EnumType.STRING)
     @Column(columnDefinition = "VARCHAR(20)", nullable = false)

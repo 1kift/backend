@@ -46,6 +46,16 @@ public class ProductEntity extends BaseEntity {
         this.stock = stock;
     }
 
+    // 이벤트에 재고를 배정할 때 쓴다. 재고가 충분한지는 호출하는 쪽에서 검사한다.
+    public void decreaseStock(int quantity) {
+        this.stock -= quantity;
+    }
+
+    // 이벤트 수정/삭제로 배정했던 재고를 돌려받을 때 쓴다.
+    public void increaseStock(int quantity) {
+        this.stock += quantity;
+    }
+
     public void delete() {
         this.deleted = true;
     }

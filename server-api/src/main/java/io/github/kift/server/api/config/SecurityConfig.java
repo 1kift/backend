@@ -8,6 +8,7 @@ import io.github.kift.common.security.jwt.JWTUtil;
 import io.github.kift.server.api.auth.filter.JWTAuthenticationFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -68,6 +69,9 @@ public class SecurityConfig {
                                 .requestMatchers("/api/v1/auth/**").permitAll()
                                 // 상품 API 는 조회를 포함해 전부 관리자 전용이다 (사용자에게는 이벤트를 통해 노출된다).
                                 .requestMatchers("/api/v1/products/**").hasRole("ADMIN")
+                                // 이벤트 조회는 메인 페이지에서도 쓰므로 비로그인 허용, 생성/수정/삭제는 관리자 전용이다.
+                                .requestMatchers(HttpMethod.GET, "/api/v1/events/**").permitAll()
+                                .requestMatchers("/api/v1/events/**").hasRole("ADMIN")
                                 .anyRequest().authenticated())
                 .exceptionHandling(exception ->
                         exception
