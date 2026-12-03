@@ -6,6 +6,8 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.time.Instant;
+
 @Entity
 @Table(name="`payment`")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -41,6 +43,10 @@ public class PaymentEntity extends BaseEntity {
     @Column(columnDefinition = "VARCHAR(255)")
     private String errorMessage;
 
+    private String webhookStoreId;
+
+    private Instant webhookOccurredAt;
+
     public static PaymentEntity ready(String paymentId, Long orderId, Long userId, int amount) {
         PaymentEntity payment = new PaymentEntity();
         payment.paymentId = paymentId;
@@ -50,5 +56,22 @@ public class PaymentEntity extends BaseEntity {
         payment.payMethod = "CARD";
         payment.paymentStatus = PaymentStatus.READY;
         return payment;
+    }
+
+    public boolean recordPaidWebhook(String transactionId, String storeId, Instant occurredAt) {
+        if (this.transactionId != null && !this.transactionId.equals(transactionId)) {
+            return false;
+        }
+        if (this.webhookStoreId != null && !this.webhookStoreId.equals(storeId)) {
+            return false;
+        }
+
+        this.transactionId = transactionId;
+        this.webhookStoreId = storeId;
+
+        if (this.webhookOccurredAt == null) {
+            this.webhookOccurredAt = occurredAt;
+        }
+        return true;
     }
 }
