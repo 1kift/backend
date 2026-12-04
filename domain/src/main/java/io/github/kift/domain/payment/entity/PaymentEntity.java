@@ -74,4 +74,17 @@ public class PaymentEntity extends BaseEntity {
         }
         return true;
     }
+
+    // PortOne 결제 조회로 금액을 확인한 뒤에만 부른다 (PaymentService.sync).
+    public void markPaid(String transactionId) {
+        this.paymentStatus = PaymentStatus.PAID;
+        this.transactionId = transactionId;
+    }
+
+    // PortOne에서 환불(결제 취소)이 끝난 뒤에만 부른다 (PaymentService.sync).
+    public void markCancelled(String transactionId, String reason) {
+        this.paymentStatus = PaymentStatus.CANCELLED;
+        this.transactionId = transactionId;
+        this.errorMessage = reason;
+    }
 }
