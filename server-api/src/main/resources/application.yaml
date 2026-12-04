@@ -21,6 +21,8 @@ portone:
   store-id: store-45c56265-6262-4154-8c35-f5599d1755ba
   channel-key: channel-key-93aedc7b-c91a-4fc1-b3c4-5c0e2f771be0
   webhook-secret: ${PORTONE_WEBHOOK_SECRET:test}
+  # PortOne 결제 조회용 V2 API Secret. 기본값을 비워 두어 값이 없어도 서버는 켜진다 (결제 확인만 실패).
+  api-secret: ${PORTONE_API_SECRET:}
 
 server:
   port: 8080

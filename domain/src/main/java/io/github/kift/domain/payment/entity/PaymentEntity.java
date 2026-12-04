@@ -80,4 +80,11 @@ public class PaymentEntity extends BaseEntity {
         this.paymentStatus = PaymentStatus.PAID;
         this.transactionId = transactionId;
     }
+
+    // PortOne에서 환불(결제 취소)이 끝난 뒤에만 부른다 (PaymentService.sync).
+    public void markCancelled(String transactionId, String reason) {
+        this.paymentStatus = PaymentStatus.CANCELLED;
+        this.transactionId = transactionId;
+        this.errorMessage = reason;
+    }
 }
