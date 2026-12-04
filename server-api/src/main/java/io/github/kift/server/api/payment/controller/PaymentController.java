@@ -2,6 +2,8 @@ package io.github.kift.server.api.payment.controller;
 
 import io.github.kift.common.web.response.ApiResponse;
 import io.github.kift.server.api.auth.userdetails.CustomUserDetails;
+import io.github.kift.server.api.payment.dto.CompletePaymentRequest;
+import io.github.kift.server.api.payment.dto.CompletePaymentResponse;
 import io.github.kift.server.api.payment.dto.PaidPaymentWebhookDto;
 import io.github.kift.server.api.payment.dto.PreparePaymentRequest;
 import io.github.kift.server.api.payment.dto.PreparePaymentResponse;
@@ -29,6 +31,14 @@ public class PaymentController {
             @AuthenticationPrincipal CustomUserDetails principal
             ) {
         return ApiResponse.ok(paymentService.prepare(request.orderNo(), principal.getUser().getId()));
+    }
+
+    @PostMapping("/complete")
+    public ApiResponse<CompletePaymentResponse> complete(
+            @Valid @RequestBody CompletePaymentRequest request,
+            @AuthenticationPrincipal CustomUserDetails principal
+    ) {
+        return ApiResponse.ok(paymentService.complete(request.paymentId(), principal.getUser().getId()));
     }
 
     @PostMapping("/webhook")

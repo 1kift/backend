@@ -7,6 +7,7 @@ public record PreparePaymentResponse(
         String currency,
         String payment,
         String storeId,
-        String channelKey
+        String channelKey,
+        PaymentBuyerResponse buyer
 ) {
 }

@@ -56,4 +56,8 @@ public class OrderEntity extends BaseEntity {
         order.expiredAt = expiredAt;
         return order;
     }
+
+    public void markPaid() {
+        this.status = OrderStatus.PAID;
+    }
 }
