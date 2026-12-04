@@ -86,11 +86,12 @@ class StompAuthChannelInterceptorTest {
     }
 
     @Test
-    void CONNECT_시_만료된_토큰이면_접속을_거부한다() {
+    void CONNECT_시_만료된_관리자_토큰이면_접속을_거부한다() {
         String expired = Jwts.builder()
-                .subject("user@kift.io")
+                .subject("admin@example.test")
                 .claim(JWTUtil.CLAIM_TYPE, "access")
-                .claim(JWTUtil.CLAIM_NICKNAME, "길동")
+                .claim(JWTUtil.CLAIM_NICKNAME, "관리자")
+                .claim(JWTUtil.CLAIM_ROLE, "ADMIN")
                 .expiration(Date.from(Instant.now().minusSeconds(60)))
                 .signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(SECRET)))
                 .compact();
@@ -99,9 +100,9 @@ class StompAuthChannelInterceptorTest {
     }
 
     @Test
-    void CONNECT_시_다른_키로_서명한_토큰이면_접속을_거부한다() {
+    void CONNECT_시_다른_키로_서명한_관리자_토큰이면_접속을_거부한다() {
         JWTUtil other = new JWTUtil(new JwtProperties(30, 60, OTHER_SECRET));
-        String forged = other.createAccessToken("user@kift.io", "홍길동", "길동", "USER");
+        String forged = other.createAccessToken("admin@example.test", "관리자", "관리자", "ADMIN");
 
         assertRejected(connect("Bearer " + forged));
     }

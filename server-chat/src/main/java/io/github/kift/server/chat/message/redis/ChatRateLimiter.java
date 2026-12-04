@@ -1,7 +1,7 @@
 package io.github.kift.server.chat.message.redis;
 
 import io.github.kift.server.chat.config.ChatRateLimitProperties;
-import io.github.kift.server.chat.exception.ChatStorageException;
+import io.github.kift.server.chat.exception.ChatRateLimitUnavailableException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
@@ -32,7 +32,7 @@ public class ChatRateLimiter {
             result = redis.execute(CHECK, List.of(KEY_PREFIX + userId),
                     Long.toString(properties.window().toMillis()), Integer.toString(properties.maxMessages()), attemptId);
         } catch (DataAccessException e) {
-            throw new ChatStorageException("채팅 전송 제한을 확인할 수 없습니다.", e);
+            throw new ChatRateLimitUnavailableException(e);
         }
         if (Long.valueOf(1).equals(result)) {
             return Decision.ALLOWED;
@@ -40,7 +40,7 @@ public class ChatRateLimiter {
         if (Long.valueOf(0).equals(result)) {
             return Decision.BLOCKED;
         }
-        throw new ChatStorageException("채팅 전송 제한 결과를 확인할 수 없습니다.", null);
+        throw new ChatRateLimitUnavailableException(null);
     }
 
     public enum Decision {

@@ -9,9 +9,11 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Import;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 @Import({WebConfig.class, JwtConfig.class, JpaConfig.class})
 @EnableConfigurationProperties(ChatRateLimitProperties.class)
+@EnableScheduling
 @SpringBootApplication
 public class ChatApplication {
 

@@ -13,10 +13,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
+import javax.sql.DataSource;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.UUID;
@@ -26,12 +28,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @EnabledIfEnvironmentVariable(named = "KIFT_TEST_MYSQL_URL", matches = "jdbc:mysql://127\\.0\\.0\\.1:\\d+/kift_v4_test")
 @EnabledIfEnvironmentVariable(named = "KIFT_TEST_REDIS_PORT", matches = "\\d+")
+@EnabledIfEnvironmentVariable(named = "KIFT_TEST_INSTANCE", matches = "[a-f0-9]{32}")
 class ChatJpaIntegrationTest {
 
     @Autowired UserRepository users;
     @Autowired ChatRepository chats;
     @Autowired ChatSanctionRepository sanctions;
     @Autowired EntityManager entityManager;
+    @Autowired StringRedisTemplate redis;
+    @Autowired DataSource dataSource;
 
     @DynamicPropertySource
     static void isolatedServices(DynamicPropertyRegistry registry) {
@@ -45,6 +50,8 @@ class ChatJpaIntegrationTest {
     @Test
     @Transactional
     void 저장된_증거를_기준으로_회원의_제재를_조회하고_시스템_감사를_남긴다() {
+        IsolatedChatServices.verifyRedis(redis);
+        IsolatedChatServices.verifyMySql(dataSource);
         UserEntity user = users.saveAndFlush(UserEntity.create("jpa-fixture@example.test",
                 "fixture", "테스트", "JPA테스트", "01000008941"));
         Long userId = user.getId();

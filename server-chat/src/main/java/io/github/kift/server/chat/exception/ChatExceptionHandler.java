@@ -55,11 +55,19 @@ public class ChatExceptionHandler {
         return new ChatErrorResponse("TOKEN_EXPIRED", exception.getMessage());
     }
 
-    //3. 서버 오류
     @MessageExceptionHandler(ChatRateLimitedException.class)
     @SendToUser(destinations = "/queue/errors", broadcast = false)
     public ChatErrorResponse handleRateLimited(ChatRateLimitedException exception) {
-        return new ChatErrorResponse("CHAT_RATE_LIMITED", exception.getMessage());
+        return new ChatErrorResponse(exception.getCode(), exception.getMessage(),
+                exception.getSanctionType(), exception.getExpiresAt());
+    }
+
+    @MessageExceptionHandler(ChatRateLimitUnavailableException.class)
+    @SendToUser(destinations = "/queue/errors", broadcast = false)
+    public ChatErrorResponse handleRateLimitUnavailable(ChatRateLimitUnavailableException exception) {
+        log.warn("채팅 전송 제한 검사 실패: {}", exception.getCause() == null
+                ? "invalid result" : exception.getCause().getClass().getSimpleName());
+        return new ChatErrorResponse("CHAT_RATE_LIMIT_UNAVAILABLE", exception.getMessage());
     }
 
     @MessageExceptionHandler(Exception.class)

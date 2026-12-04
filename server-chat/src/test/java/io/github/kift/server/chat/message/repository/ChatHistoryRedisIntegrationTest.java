@@ -1,9 +1,9 @@
 package io.github.kift.server.chat.message.repository;
 
 import io.github.kift.domain.user.entity.UserRole;
+import io.github.kift.server.chat.IsolatedChatServices;
 import io.github.kift.server.chat.message.dto.ChatMessage;
 import io.github.kift.server.chat.message.dto.ChatMessageResponse;
-import io.github.kift.server.chat.message.dto.MessageType;
 import io.github.kift.server.chat.message.service.ChatHistoryService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -21,16 +21,23 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 @EnabledIfEnvironmentVariable(named = "KIFT_TEST_REDIS_PORT", matches = "(?!6379$)\\d+")
+@EnabledIfEnvironmentVariable(named = "KIFT_TEST_INSTANCE", matches = "[a-f0-9]{32}")
 class ChatHistoryRedisIntegrationTest {
 
+    private static final String HISTORY = "chat:history:global";
+    private static final int HISTORY_SIZE = 200;
+    private static final int SENT_MESSAGES = HISTORY_SIZE + 1;
+
     @Test
-    void 두_구독자는_같은_순서로_공개_메시지를_받고_원본은_별도로_보관한다() throws Exception {
+    void 두_구독자는_공개_메시지를_순서대로_받고_Redis는_내부_메시지_이백_건만_보관한다() throws Exception {
         int port = Integer.parseInt(System.getenv("KIFT_TEST_REDIS_PORT"));
         RedisStandaloneConfiguration configuration = new RedisStandaloneConfiguration("127.0.0.1", port);
         configuration.setDatabase(12);
@@ -38,55 +45,70 @@ class ChatHistoryRedisIntegrationTest {
         factory.afterPropertiesSet();
         RedisMessageListenerContainer first = new RedisMessageListenerContainer();
         RedisMessageListenerContainer second = new RedisMessageListenerContainer();
+        var firstExecutor = Executors.newSingleThreadExecutor();
+        var secondExecutor = Executors.newSingleThreadExecutor();
         StringRedisTemplate redis = new StringRedisTemplate(factory);
         ChannelTopic topic = new ChannelTopic("kift-test:" + UUID.randomUUID());
         JsonMapper mapper = JsonMapper.builder().findAndAddModules().build();
         try {
-            var firstMessages = subscribe(first, factory, topic);
-            var secondMessages = subscribe(second, factory, topic);
-            ChatHistoryRepository history = new ChatHistoryRepository(redis, mapper, 100, topic);
-            ChatHistoryService service = new ChatHistoryService(history, 30, 100, 24);
+            var firstMessages = subscribe(first, factory, topic, firstExecutor);
+            var secondMessages = subscribe(second, factory, topic, secondExecutor);
+            ChatHistoryRepository history = new ChatHistoryRepository(redis, mapper, HISTORY_SIZE, topic);
+            ChatHistoryService service = new ChatHistoryService(history, 30, HISTORY_SIZE, 24);
             LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
             List<String> sentIds = new ArrayList<>();
 
-            redis.delete("chat:history:global");
-            for (int i = 0; i < 101; i++) {
+            IsolatedChatServices.verifyRedis(redis);
+            redis.delete(HISTORY);
+            for (int i = 0; i < SENT_MESSAGES; i++) {
                 String id = UUID.randomUUID().toString();
                 sentIds.add(id);
-                LocalDateTime sentAt = i == 95 ? now.minusHours(25) : now;
-                history.saveAndPublish(new ChatMessage(id, 17L, "작성자", UserRole.ADMIN, MessageType.CHAT,
+                LocalDateTime sentAt = i == HISTORY_SIZE - 5 ? now.minusHours(25) : now;
+                history.saveAndPublish(new ChatMessage(id, 17L, "작성자", UserRole.ADMIN,
                         "메시지", sentAt));
             }
 
             assertThat(readPublicIds(firstMessages, mapper)).containsExactlyElementsOf(sentIds);
             assertThat(readPublicIds(secondMessages, mapper)).containsExactlyElementsOf(sentIds);
-            assertThat(history.findRecent(200)).extracting(ChatMessageResponse::getChatId)
-                    .containsExactlyElementsOf(sentIds.subList(1, 101));
+            assertThat(redis.opsForList().size(HISTORY)).isEqualTo((long) HISTORY_SIZE);
+            assertThat(redis.getExpire(HISTORY)).isEqualTo(-1L);
+            assertThat(redis.keys("chat:original:*")).isEmpty();
+            assertThat(redis.opsForList().index(HISTORY, -1)).contains("\"userId\":17").doesNotContain("messageType");
+            assertThat(history.findRecent(SENT_MESSAGES)).extracting(ChatMessageResponse::getChatId)
+                    .containsExactlyElementsOf(sentIds.subList(1, SENT_MESSAGES));
             assertThat(service.getRecentMessages()).hasSize(30).extracting(ChatMessageResponse::getChatId)
-                    .doesNotContain(sentIds.get(95));
-            String firstId = sentIds.getFirst();
-            assertThat(history.findOriginal(firstId)).hasValueSatisfying(original -> {
+                    .doesNotContain(sentIds.get(HISTORY_SIZE - 5));
+            assertThat(history.findStoredMessage(sentIds.getFirst())).isEmpty();
+            assertThat(history.findStoredMessage(sentIds.getLast())).hasValueSatisfying(original -> {
                 assertThat(original.userId()).isEqualTo(17L);
                 assertThat(original.role()).isEqualTo(UserRole.ADMIN);
             });
-            assertThat(redis.getExpire("chat:original:" + firstId)).isBetween(86_370L, 86_400L);
-            redis.opsForList().rightPush("chat:history:global", """
-                    {"chatId":"legacy","nickname":"기존","content":"채팅","createdAt":"2026-12-04T12:00:00"}
+            redis.opsForList().rightPush(HISTORY, """
+                    {"chatId":"legacy","nickname":"기존","content":"채팅","createdAt":"2026-12-04T12:00:00","messageType":"CHAT"}
                     """);
             ChatMessageResponse legacy = history.findRecent(1).getFirst();
-            assertThat(legacy.getMessageType()).isEqualTo(MessageType.CHAT);
+            assertThat(legacy.getChatId()).isEqualTo("legacy");
             assertThat(legacy.getRole()).isEqualTo(UserRole.USER);
+            assertThat(history.findStoredMessage("legacy")).hasValueSatisfying(message -> assertThat(message.userId()).isNull());
+            assertThat(mapper.writeValueAsString(legacy)).doesNotContain("messageType", "userId");
+            assertThat(mapper.readValue("""
+                    {"chatId":"legacy-pubsub","nickname":"관리자","content":"notified","createdAt":"2026-12-04T12:00:00",
+                     "role":"ADMIN","messageType":"NOTICE"}
+                    """, ChatMessageResponse.class).getRole()).isEqualTo(UserRole.ADMIN);
         } finally {
             first.destroy();
             second.destroy();
+            firstExecutor.close();
+            secondExecutor.close();
             factory.destroy();
         }
     }
 
     private BlockingQueue<String> subscribe(RedisMessageListenerContainer container, LettuceConnectionFactory factory,
-                                            ChannelTopic topic) {
+                                            ChannelTopic topic, Executor executor) {
         BlockingQueue<String> messages = new LinkedBlockingQueue<>();
         container.setConnectionFactory(factory);
+        container.setTaskExecutor(executor);
         container.addMessageListener((message, pattern) -> messages.add(new String(message.getBody(), StandardCharsets.UTF_8)), topic);
         container.afterPropertiesSet();
         container.start();
@@ -95,9 +117,9 @@ class ChatHistoryRedisIntegrationTest {
 
     private List<String> readPublicIds(BlockingQueue<String> messages, JsonMapper mapper) throws InterruptedException {
         List<String> ids = new ArrayList<>();
-        for (int i = 0; i < 101; i++) {
+        for (int i = 0; i < SENT_MESSAGES; i++) {
             String json = messages.poll(5, TimeUnit.SECONDS);
-            assertThat(json).isNotNull().doesNotContain("userId");
+            assertThat(json).isNotNull().doesNotContain("userId", "messageType");
             ids.add(mapper.readValue(json, ChatMessageResponse.class).getChatId());
         }
         return ids;

@@ -1,5 +1,6 @@
 package io.github.kift.server.chat.message.redis;
 
+import io.github.kift.server.chat.IsolatedChatServices;
 import io.github.kift.server.chat.config.ChatRateLimitProperties;
 import io.github.kift.server.chat.exception.ChatStorageException;
 import org.junit.jupiter.api.AfterEach;
@@ -34,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 @EnabledIfEnvironmentVariable(named = "KIFT_TEST_REDIS_PORT", matches = "(?!6379$)\\d+")
+@EnabledIfEnvironmentVariable(named = "KIFT_TEST_INSTANCE", matches = "[a-f0-9]{32}")
 class ChatRateLimiterRedisIntegrationTest {
 
     private LettuceConnectionFactory firstFactory;
@@ -52,6 +54,7 @@ class ChatRateLimiterRedisIntegrationTest {
         secondFactory.afterPropertiesSet();
         firstRedis = new StringRedisTemplate(firstFactory);
         secondRedis = new StringRedisTemplate(secondFactory);
+        IsolatedChatServices.verifyRedis(firstRedis);
     }
 
     @AfterEach

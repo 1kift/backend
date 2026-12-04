@@ -35,6 +35,14 @@ public class ChatSanctionEntity extends BaseEntity {
     @Column
     private LocalDateTime revokedAt;
 
+    public boolean isActiveAt(LocalDateTime now) {
+        return revokedAt == null && (expiresAt == null || expiresAt.isAfter(now));
+    }
+
+    public void revoke(LocalDateTime now) {
+        this.revokedAt = now;
+    }
+
     public static ChatSanctionEntity create(
             Long evidenceId,
             SanctionType sanctionType,

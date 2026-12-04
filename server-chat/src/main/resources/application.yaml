@@ -1,6 +1,6 @@
 chat:
   history:
-    max-size: 100
+    max-size: 200
     fetch-size: 30
     max-age-hours: 24
   rate-limit:

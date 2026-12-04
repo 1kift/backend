@@ -1,6 +1,7 @@
 package io.github.kift.server.chat.message.redis;
 
 import io.github.kift.server.chat.message.dto.ChatMessageResponse;
+import io.github.kift.server.chat.message.dto.ChatVisibilityEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.connection.Message;
@@ -26,7 +27,15 @@ public class ChatRedisSubscriber implements MessageListener {
         String body = new String(message.getBody(), StandardCharsets.UTF_8);
 
         try {
-            ChatMessageResponse response = jsonMapper.readValue(body, ChatMessageResponse.class);
+            var payload = jsonMapper.readTree(body);
+            if (ChatVisibilityEvent.CHAT_HIDDEN.equals(payload.path("eventType").asText())) {
+                var event = jsonMapper.treeToValue(payload, ChatVisibilityEvent.class);
+                if (event.chatId() != null) {
+                    messagingTemplate.convertAndSend(ChatVisibilityEvent.DESTINATION, event);
+                }
+                return;
+            }
+            ChatMessageResponse response = jsonMapper.treeToValue(payload, ChatMessageResponse.class);
 
             if (response == null
                     || response.getChatId() == null

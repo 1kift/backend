@@ -2,6 +2,7 @@ package io.github.kift.server.chat.config;
 
 import io.github.kift.common.jwt.JWTUtil;
 import io.github.kift.domain.user.repository.UserRepository;
+import io.github.kift.server.chat.message.dto.ChatVisibilityEvent;
 import io.github.kift.server.chat.security.ChatUser;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
@@ -52,7 +53,7 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
         switch (accessor.getCommand()) {
             case CONNECT, STOMP -> authenticate(accessor);
             case SEND -> requireDestination(accessor, "/app/chat/send");
-            case SUBSCRIBE -> requireDestination(accessor, "/topic/chat", "/user/queue/errors");
+            case SUBSCRIBE -> requireDestination(accessor, "/topic/chat", ChatVisibilityEvent.DESTINATION, "/user/queue/errors");
             default -> {
             }
         }
