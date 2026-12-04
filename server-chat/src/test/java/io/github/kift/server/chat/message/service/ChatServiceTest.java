@@ -36,7 +36,6 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.doThrow;
 
 @ExtendWith(MockitoExtension.class)
 class ChatServiceTest {
@@ -56,7 +55,7 @@ class ChatServiceTest {
     @Test
     void 닉네임이_변경되면_다음_메시지부터_현재_닉네임을_사용한다() {
         UserEntity user = UserEntity.createAdmin("user@example.test", "fixture", "이름", "이전", "01000000412");
-        when(sanctions.lockMember(17L)).thenReturn(user);
+        when(sanctions.requireEligibleSender(17L)).thenReturn(user);
 
         service.sendMessage(17L, request());
         user.updateProfile("이름", "변경", "01000000412");
@@ -67,38 +66,36 @@ class ChatServiceTest {
         assertThat(message.getAllValues()).extracting(ChatMessage::nickname).containsExactly("이전", "변경");
         assertThat(message.getValue().userId()).isEqualTo(17L);
         assertThat(message.getValue().role()).isEqualTo(UserRole.ADMIN);
-        verify(sanctions, times(2)).lockMember(17L);
+        verify(sanctions, times(2)).requireEligibleSender(17L);
         verifyNoMoreInteractions(sanctions);
         verifyNoInteractions(rateLimiter);
     }
 
     @Test
     void 연결_후_탈퇴한_회원은_저장이나_발행_전에_차단한다() {
-        UserEntity deleted = member();
-        deleted.withdraw();
-        when(sanctions.lockMember(17L)).thenReturn(deleted);
+        when(sanctions.requireEligibleSender(17L)).thenThrow(new ChatUnauthorizedException());
         assertThatThrownBy(() -> service.sendMessage(17L, request())).isInstanceOf(ChatUnauthorizedException.class);
         verifyNoInteractions(history, rateLimiter);
     }
 
     @Test
     void 도배로_차단되면_공개_이력과_원본을_저장하거나_발행하지_않는다() {
-        when(sanctions.lockMember(17L)).thenReturn(member());
+        when(sanctions.requireEligibleSender(17L)).thenReturn(member());
         when(rateLimiter.check(eq(17L), anyString())).thenReturn(ChatRateLimiter.Decision.BLOCKED);
-        when(sanctions.recordSpam(any()))
-                .thenReturn(ChatSanctionEntity.create(1L, SanctionType.WARNING, SanctionReason.SPAM,
-                        LocalDateTime.now(clock).plusSeconds(30)));
+        when(sanctions.handleSpam(any()))
+                .thenThrow(ChatRateLimitedException.issued(ChatSanctionEntity.create(
+                        1L, SanctionType.WARNING, SanctionReason.SPAM, LocalDateTime.now(clock).plusSeconds(30))));
 
         assertThatThrownBy(() -> service.sendMessage(17L, request())).isInstanceOf(ChatRateLimitedException.class);
         ArgumentCaptor<ChatMessage> candidate = ArgumentCaptor.forClass(ChatMessage.class);
-        verify(sanctions).recordSpam(candidate.capture());
+        verify(sanctions).handleSpam(candidate.capture());
         assertThat(candidate.getValue().content()).isEqualTo("채팅 메시지");
         verifyNoInteractions(history);
     }
 
     @Test
     void Redis_도배_검사_장애에는_검사를_우회하지_않는다() {
-        when(sanctions.lockMember(17L)).thenReturn(member());
+        when(sanctions.requireEligibleSender(17L)).thenReturn(member());
         when(rateLimiter.check(eq(17L), anyString())).thenThrow(new ChatStorageException("Redis 연결 실패", null));
 
         assertThatThrownBy(() -> service.sendMessage(17L, request())).isInstanceOf(ChatStorageException.class);
@@ -107,10 +104,8 @@ class ChatServiceTest {
 
     @Test
     void 이미_제재된_회원은_Redis_검사나_경고_기록을_반복하지_않는다() {
-        when(sanctions.lockMember(17L)).thenReturn(member());
-        doThrow(ChatRateLimitedException.active(ChatSanctionEntity.create(
-                1L, SanctionType.BAN, SanctionReason.SPAM, null)))
-                .when(sanctions).requireCanSend(17L, LocalDateTime.now(clock));
+        when(sanctions.requireEligibleSender(17L)).thenThrow(ChatRateLimitedException.active(
+                ChatSanctionEntity.create(1L, SanctionType.BAN, SanctionReason.SPAM, null)));
         assertThatThrownBy(() -> service.sendMessage(17L, request())).isInstanceOf(ChatRateLimitedException.class);
         verifyNoInteractions(history, rateLimiter);
     }

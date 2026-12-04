@@ -10,13 +10,15 @@ import io.github.kift.domain.chat.repository.ChatRepository;
 import io.github.kift.domain.chat.repository.ChatSanctionRepository;
 import io.github.kift.domain.user.entity.UserEntity;
 import io.github.kift.domain.user.entity.UserRole;
+import io.github.kift.domain.user.repository.UserRepository;
 import io.github.kift.server.chat.exception.ChatRateLimitedException;
+import io.github.kift.server.chat.exception.ChatUnauthorizedException;
 import io.github.kift.server.chat.message.dto.ChatMessage;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -36,23 +38,34 @@ public class ChatSanctionService {
 
     private final ChatRepository evidence;
     private final ChatSanctionRepository sanctions;
+    private final UserRepository users;
     private final EntityManager entityManager;
     private final Clock clock;
 
-    @Transactional(propagation = Propagation.MANDATORY)
-    public UserEntity lockMember(Long userId) {
-        return entityManager.find(UserEntity.class, userId, LockModeType.PESSIMISTIC_WRITE);
+    // The sanction query must see commits made after the preceding member query.
+    @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
+    public UserEntity requireEligibleSender(Long userId) {
+        UserEntity member = users.findByIdAndDeletedFalse(userId)
+                .orElseThrow(ChatUnauthorizedException::new);
+        if (member.getRole() != UserRole.ADMIN) {
+            requireCanSend(userId, LocalDateTime.now(clock));
+        }
+        return member;
     }
 
-    public void requireCanSend(Long userId, LocalDateTime now) {
-        sanctions.findActive(userId, now).stream().max(SEVERITY).ifPresent(sanction -> {
-            throw ChatRateLimitedException.active(sanction);
-        });
-    }
-
-    @Transactional(propagation = Propagation.MANDATORY)
-    public ChatSanctionEntity recordSpam(ChatMessage message) {
-        return issue(saveEvidence(message), SanctionType.WARNING, SanctionReason.SPAM);
+    @Transactional(noRollbackFor = ChatRateLimitedException.class)
+    public ChatMessage handleSpam(ChatMessage message) {
+        UserEntity member = lockMember(message.userId());
+        if (member == null || member.isDeleted()) {
+            throw new ChatUnauthorizedException();
+        }
+        if (member.getRole() == UserRole.ADMIN) {
+            return new ChatMessage(message.chatId(), message.userId(), member.getNickname(), member.getRole(),
+                    message.content(), message.createdAt());
+        }
+        requireCanSend(message.userId(), LocalDateTime.now(clock));
+        // The transaction interceptor commits the sanction before delivering the private error.
+        throw ChatRateLimitedException.issued(issue(saveEvidence(message), SanctionType.WARNING, SanctionReason.SPAM));
     }
 
     @Transactional
@@ -119,6 +132,16 @@ public class ChatSanctionService {
                 evidence.deleteById(evidenceId);
             }
         }
+    }
+
+    private UserEntity lockMember(Long userId) {
+        return entityManager.find(UserEntity.class, userId, LockModeType.PESSIMISTIC_WRITE);
+    }
+
+    private void requireCanSend(Long userId, LocalDateTime now) {
+        sanctions.findActive(userId, now).stream().max(SEVERITY).ifPresent(sanction -> {
+            throw ChatRateLimitedException.active(sanction);
+        });
     }
 
     private ChatEntity saveEvidence(ChatMessage message) {
