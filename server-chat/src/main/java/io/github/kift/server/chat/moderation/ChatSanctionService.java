@@ -1,0 +1,140 @@
+package io.github.kift.server.chat.moderation;
+
+import io.github.kift.common.web.exception.BusinessException;
+import io.github.kift.common.web.exception.CommonErrorCode;
+import io.github.kift.domain.chat.entity.ChatEntity;
+import io.github.kift.domain.chat.entity.ChatSanctionEntity;
+import io.github.kift.domain.chat.entity.SanctionReason;
+import io.github.kift.domain.chat.entity.SanctionType;
+import io.github.kift.domain.chat.repository.ChatRepository;
+import io.github.kift.domain.chat.repository.ChatSanctionRepository;
+import io.github.kift.domain.user.entity.UserEntity;
+import io.github.kift.domain.user.entity.UserRole;
+import io.github.kift.server.chat.exception.ChatRateLimitedException;
+import io.github.kift.server.chat.message.dto.ChatMessage;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.util.Comparator;
+import java.util.Objects;
+
+@Service
+@RequiredArgsConstructor
+public class ChatSanctionService {
+
+    private static final long WARNING_SECONDS = 30;
+    private static final long BAN_THRESHOLD = 3;
+    private static final Comparator<ChatSanctionEntity> SEVERITY = Comparator
+            .comparing((ChatSanctionEntity sanction) -> sanction.getSanctionType() == SanctionType.BAN)
+            .thenComparing(ChatSanctionEntity::getId);
+
+    private final ChatRepository evidence;
+    private final ChatSanctionRepository sanctions;
+    private final EntityManager entityManager;
+    private final Clock clock;
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public UserEntity lockMember(Long userId) {
+        return entityManager.find(UserEntity.class, userId, LockModeType.PESSIMISTIC_WRITE);
+    }
+
+    public void requireCanSend(Long userId, LocalDateTime now) {
+        sanctions.findActive(userId, now).stream().max(SEVERITY).ifPresent(sanction -> {
+            throw ChatRateLimitedException.active(sanction);
+        });
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public ChatSanctionEntity recordSpam(ChatMessage message) {
+        return issue(saveEvidence(message), SanctionType.WARNING, SanctionReason.SPAM);
+    }
+
+    @Transactional
+    public ChatSanctionEntity recordManual(ChatMessage target, SanctionType type, SanctionReason reason) {
+        UserEntity member = lockMember(target.userId());
+        if (member == null) {
+            throw new BusinessException(CommonErrorCode.NOT_FOUND);
+        }
+        if (member.getRole() == UserRole.ADMIN) {
+            throw new BusinessException(CommonErrorCode.FORBIDDEN, "관리자에게는 채팅 경고 또는 정지를 적용할 수 없습니다.");
+        }
+        var duplicate = evidence.findByChatId(target.chatId())
+                .flatMap(record -> sanctions.findFirstByEvidenceIdAndSanctionTypeOrderByIdDesc(record.getId(), type));
+        if (duplicate.isPresent()) {
+            ChatSanctionEntity existing = duplicate.get();
+            return type == SanctionType.WARNING
+                    ? sanctions.findFirstByEvidenceIdAndSanctionTypeOrderByIdDesc(existing.getEvidenceId(), SanctionType.BAN)
+                            .orElse(existing)
+                    : existing;
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (sanctions.findActive(target.userId(), now).stream()
+                .anyMatch(sanction -> sanction.getSanctionType() == SanctionType.BAN)) {
+            throw new BusinessException(CommonErrorCode.CONFLICT, "이미 채팅이 정지된 회원입니다.");
+        }
+        return issue(saveEvidence(target), type, reason);
+    }
+
+    @Transactional
+    public ChatSanctionEntity revoke(Long sanctionId) {
+        // Locate the owner before taking the user lock, then reload the sanction with a current read.
+        Long userId = sanctions.findEvidenceUserId(sanctionId)
+                .orElseThrow(() -> new BusinessException(CommonErrorCode.NOT_FOUND));
+        if (lockMember(userId) == null) {
+            throw new BusinessException(CommonErrorCode.NOT_FOUND);
+        }
+        ChatSanctionEntity sanction = entityManager.find(ChatSanctionEntity.class, sanctionId, LockModeType.PESSIMISTIC_WRITE);
+        if (sanction == null) {
+            throw new BusinessException(CommonErrorCode.NOT_FOUND);
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (sanction.getRevokedAt() != null) {
+            return sanction;
+        }
+        if (!sanction.isActiveAt(now)) {
+            throw new BusinessException(CommonErrorCode.CONFLICT, "이미 만료된 제재입니다.");
+        }
+        sanction.revoke(now);
+        return sanctions.saveAndFlush(sanction);
+    }
+
+    @Transactional
+    public void purgeEnded(Long userId, LocalDateTime cutoff) {
+        lockMember(userId);
+        var ended = sanctions.findEndedBefore(userId, cutoff);
+        if (ended.isEmpty()) {
+            return;
+        }
+        var evidenceIds = ended.stream().map(ChatSanctionEntity::getEvidenceId).distinct().toList();
+        sanctions.deleteAll(ended);
+        sanctions.flush();
+        for (Long evidenceId : evidenceIds) {
+            if (!sanctions.existsByEvidenceId(evidenceId)) {
+                evidence.deleteById(evidenceId);
+            }
+        }
+    }
+
+    private ChatEntity saveEvidence(ChatMessage message) {
+        return evidence.findByChatId(message.chatId()).orElseGet(() -> evidence.saveAndFlush(
+                ChatEntity.create(message.chatId(), message.userId(), message.content(), message.nickname(), message.createdAt())));
+    }
+
+    private ChatSanctionEntity issue(ChatEntity record, SanctionType type, SanctionReason reason) {
+        LocalDateTime expiry = type == SanctionType.WARNING ? LocalDateTime.now(clock).plusSeconds(WARNING_SECONDS) : null;
+        ChatSanctionEntity sanction = sanctions.saveAndFlush(ChatSanctionEntity.create(record.getId(), type, reason, expiry));
+        if (type == SanctionType.WARNING) {
+            var dayStart = Objects.requireNonNull(sanction.getCreatedAt()).toLocalDate().atStartOfDay();
+            if (sanctions.countIssued(record.getUserId(), SanctionType.WARNING, dayStart, dayStart.plusDays(1)) >= BAN_THRESHOLD) {
+                return sanctions.saveAndFlush(ChatSanctionEntity.create(record.getId(), SanctionType.BAN, reason, null));
+            }
+        }
+        return sanction;
+    }
+}
