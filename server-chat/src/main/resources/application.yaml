@@ -3,14 +3,24 @@ chat:
     max-size: 100
     fetch-size: 30
     max-age-hours: 24
+  rate-limit:
+    window: 5s
+    max-messages: 10
 
 spring:
   application:
     name: server-chat
 
-  autoconfigure:
-    exclude:
-      - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    jdbc-url: ${KIFT_DB_URL}
+    username: ${KIFT_DB_USERNAME}
+    password: ${KIFT_DB_PASSWORD}
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
 
   data:
     redis:

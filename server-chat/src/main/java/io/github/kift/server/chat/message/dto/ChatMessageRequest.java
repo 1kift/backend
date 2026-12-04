@@ -6,7 +6,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * 채팅 전송 요청. 작성자 닉네임은 받지 않고, CONNECT 때 인증된 토큰의 nickname 을 쓴다 (사칭 방지).
+ * 채팅 전송 요청. 작성자 정보는 인증된 회원 PK로 서버에서 조회한다.
  */
 @Getter
 @NoArgsConstructor

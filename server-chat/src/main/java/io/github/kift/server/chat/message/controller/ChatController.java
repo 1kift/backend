@@ -21,7 +21,7 @@ public class ChatController {
     private final ChatService chatService;
 
     // 클라이언트 메시지 수신 목적지: /app/chat/send
-    // 로그인한 사용자(토큰으로 CONNECT 한 세션)만 보낼 수 있다. 작성자 닉네임은 토큰에서 꺼낸다.
+    // 로그인한 세션만 보낼 수 있으며 작성자 정보는 회원 PK로 다시 조회한다.
     @MessageMapping("/chat/send")
     public void sendMessage(
             @Valid @Payload ChatMessageRequest request,
@@ -35,6 +35,6 @@ public class ChatController {
             throw new ChatTokenExpiredException();
         }
 
-        chatService.sendMessage(user.nickname(), request);
+        chatService.sendMessage(user.userId(), request);
     }
 }

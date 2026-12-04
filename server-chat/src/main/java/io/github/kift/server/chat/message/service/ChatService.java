@@ -1,8 +1,14 @@
 package io.github.kift.server.chat.message.service;
 
-import io.github.kift.server.chat.message.repository.ChatHistoryRepository;
+import io.github.kift.domain.user.entity.UserEntity;
+import io.github.kift.domain.user.repository.UserRepository;
+import io.github.kift.server.chat.exception.ChatRateLimitedException;
+import io.github.kift.server.chat.exception.ChatUnauthorizedException;
+import io.github.kift.server.chat.message.dto.ChatMessage;
 import io.github.kift.server.chat.message.dto.ChatMessageRequest;
-import io.github.kift.server.chat.message.dto.ChatMessageResponse;
+import io.github.kift.server.chat.message.dto.MessageType;
+import io.github.kift.server.chat.message.redis.ChatRateLimiter;
+import io.github.kift.server.chat.message.repository.ChatHistoryRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -14,17 +20,28 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ChatService {
     private final ChatHistoryRepository chatHistoryRepository;
+    private final UserRepository userRepository;
+    private final ChatRateLimiter rateLimiter;
 
-    public void sendMessage(String nickname, ChatMessageRequest request) {
-        ChatMessageResponse response = new ChatMessageResponse(
-                UUID.randomUUID().toString(),
-                nickname,
+    public void sendMessage(Long userId, ChatMessageRequest request) {
+        UserEntity user = userRepository.findByIdAndDeletedFalse(userId)
+                .orElseThrow(ChatUnauthorizedException::new);
+        String chatId = UUID.randomUUID().toString();
+        if (rateLimiter.check(userId, chatId) == ChatRateLimiter.Decision.BLOCKED) {
+            throw new ChatRateLimitedException();
+        }
+
+        ChatMessage message = new ChatMessage(
+                chatId,
+                userId,
+                user.getNickname(),
+                user.getRole(),
+                MessageType.CHAT,
                 request.getContent(),
                 LocalDateTime.now(ZoneId.of("Asia/Seoul"))
         );
 
-        // Redis List에 채팅 내역 저장
-        chatHistoryRepository.saveAndPublish(response);
+        chatHistoryRepository.saveAndPublish(message);
 
     }
 }

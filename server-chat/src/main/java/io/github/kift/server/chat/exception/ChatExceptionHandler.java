@@ -56,6 +56,12 @@ public class ChatExceptionHandler {
     }
 
     //3. 서버 오류
+    @MessageExceptionHandler(ChatRateLimitedException.class)
+    @SendToUser(destinations = "/queue/errors", broadcast = false)
+    public ChatErrorResponse handleRateLimited(ChatRateLimitedException exception) {
+        return new ChatErrorResponse("CHAT_RATE_LIMITED", exception.getMessage());
+    }
+
     @MessageExceptionHandler(Exception.class)
     @SendToUser(destinations = "/queue/errors", broadcast = false)
     public ChatErrorResponse handleException(Exception exception) {
