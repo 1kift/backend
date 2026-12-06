@@ -1,10 +1,10 @@
-package io.github.kift.server.api.order.controller;
+package io.github.kift.server.api.orders.controller;
 
 import io.github.kift.common.web.response.ApiResponse;
 import io.github.kift.server.api.auth.userdetails.CustomUserDetails;
-import io.github.kift.server.api.order.dto.CreateOrderRequest;
-import io.github.kift.server.api.order.dto.CreateOrderResponse;
-import io.github.kift.server.api.order.service.OrderService;
+import io.github.kift.server.api.orders.dto.CreateOrderRequest;
+import io.github.kift.server.api.orders.dto.CreateOrderResponse;
+import io.github.kift.server.api.orders.service.OrderService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
