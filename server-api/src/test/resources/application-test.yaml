@@ -1,0 +1,6 @@
+spring:
+  datasource:
+    jdbc-url: jdbc:mysql://localhost:3306/kift_order_payment_test?createDatabaseIfNotExist=true
+  jpa:
+    hibernate:
+      ddl-auto: create-drop

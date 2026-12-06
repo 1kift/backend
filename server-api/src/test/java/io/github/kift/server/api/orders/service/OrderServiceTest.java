@@ -5,6 +5,10 @@ import io.github.kift.domain.order.entity.OrderStatus;
 import io.github.kift.domain.order.repository.OrderRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 
@@ -12,21 +16,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
+@SpringBootTest
+@ActiveProfiles("test")
+@Transactional
 public class OrderServiceTest {
+
+    @Autowired OrderRepository orderRepository;
+    @Autowired OrderService orderService;
 
     @Test
     void 주문을_생성하면_1분간_유효한_쿠폰_한_장의_주문을_저장한다() {
-        OrderRepository orderRepository = mock(OrderRepository.class);
-//        OrderRepository orderRepository = new OrderRepository();
-        OrderService orderService = new OrderService(orderRepository);
-
         LocalDateTime earliestExpiry = LocalDateTime.now().plusMinutes(1);
         String orderNo = orderService.create(1L, 20L,30L);
         LocalDateTime latestExpiry = LocalDateTime.now().plusMinutes(1);
 
-        ArgumentCaptor<OrderEntity> captor = ArgumentCaptor.forClass(OrderEntity.class);
-        verify(orderRepository).save(captor.capture());
-        OrderEntity order = captor.getValue();
+        OrderEntity order = orderRepository.findLockedByOrderNoAndUserId(orderNo, 1L).orElseThrow();
 
         assertThat(orderNo).isNotBlank().isEqualTo(order.getOrderNo());
         assertThat(order.getUserId()).isEqualTo(1L);

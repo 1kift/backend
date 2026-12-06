@@ -10,9 +10,18 @@ import io.github.kift.domain.user.repository.UserRepository;
 import io.github.kift.server.api.payment.dto.PreparePaymentResponse;
 import io.github.kift.server.api.payment.portone.PortOneWebhookVerifier;
 import io.portone.sdk.server.payment.PaymentClient;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.coyote.Response;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestConstructor;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
@@ -24,73 +33,65 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
+@SpringBootTest
+@ActiveProfiles("test")
+@Transactional
+@RequiredArgsConstructor
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class PaymentServiceTest {
 
     private static final String ORDER_NO = "order-1";
     private static final Long ORDER_ID = 10L;
     private static final Long USER_ID = 1L;
 
-    private final OrderRepository orders = mock(OrderRepository.class);
-    private final PaymentRepository payments = mock(PaymentRepository.class);
-    private final UserRepository users = mock(UserRepository.class);
-    private final PaymentClient portOne = mock(PaymentClient.class);
+    private final PaymentService service;
+    private final OrderRepository orders;
+    private final PaymentRepository payments;
+    private final UserRepository users;
 
-    private final PaymentService service = new PaymentService(
-            payments, orders, mock(PortOneWebhookVerifier.class), users, portOne
-    );
+    @MockitoBean PaymentClient portOne;
+    @MockitoBean PortOneWebhookVerifier webhookVerifier;
+
 
     @Test
     void 같은_주문으로_결제를_두_번_준비하면_한_번만_저장하고_같은_결제번호를_반환한다() {
-        givenOrderExpiringAt(LocalDateTime.now().plusHours(1));
-        UserEntity buyer = UserEntity.create(
-                "buyer@example.com", "encoded", "홍길동", "길동", "01012345678"
-        );
-        when(users.findByIdAndDeletedFalse(USER_ID)).thenReturn(Optional.of(buyer));
-        when(payments.findByOrderId(ORDER_ID)).thenReturn(Optional.empty());
-        when(payments.save(any(PaymentEntity.class)))
-                .thenAnswer(call -> call.getArgument(0));
+        OrderEntity order = givenOrderExpiringAt(LocalDateTime.now().plusHours(1));
+        long countBefore = payments.count();
 
-        PreparePaymentResponse first = service.prepare(ORDER_NO, USER_ID);
+        PreparePaymentResponse first = service.prepare(order.getOrderNo(), order.getUserId());
+        PreparePaymentResponse second = service.prepare(order.getOrderNo(), order.getUserId());
 
-        ArgumentCaptor<PaymentEntity> captor = ArgumentCaptor.forClass(PaymentEntity.class);
-        verify(payments).save(captor.capture());
-        PaymentEntity saved = captor.getValue();
+        PaymentEntity saved = payments.findByOrderId(order.getId()).orElseThrow();
 
-        // 두 번째 요청에서는 첫 번째 요청이 저장한 결제가 조회된다.
-        when(payments.findByOrderId(ORDER_ID)).thenReturn(Optional.of(saved));
-        PreparePaymentResponse second = service.prepare(ORDER_NO, USER_ID);
-
-        assertThat(saved.getOrderId()).isEqualTo(ORDER_ID);
-        assertThat(saved.getUserId()).isEqualTo(USER_ID);
+        assertThat(payments.count()).isEqualTo(countBefore + 1);
+        assertThat(saved.getOrderId()).isEqualTo(order.getId());
+        assertThat(saved.getUserId()).isEqualTo(order.getUserId());
         assertThat(saved.getPaymentStatus()).isEqualTo(PaymentStatus.READY);
         assertThat(saved.getAmount()).isEqualTo(1_000);
         assertThat(first.totalAmount()).isEqualTo(1_000);
-        assertThat(first.paymentId()).isNotBlank().isEqualTo(saved.getPaymentId());
-        assertThat(second.paymentId()).isEqualTo(first.paymentId());
-        verify(payments, times(1)).save(any(PaymentEntity.class));
+        assertThat(first.paymentId()).isEqualTo(second.paymentId());
     }
 
     @Test
     void 만료된_주문은_결제를_준비할_수_없다() {
-        givenOrderExpiringAt(LocalDateTime.now().minusMinutes(1));
+        OrderEntity order = givenOrderExpiringAt(LocalDateTime.now().minusHours(1));
 
-        ResponseStatusException error = assertThrows(
-                ResponseStatusException.class,
-                () -> service.prepare(ORDER_NO, USER_ID)
-        );
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,() -> service.prepare(order.getOrderNo(), order.getUserId()));
 
         assertThat(error.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        verifyNoInteractions(payments);
+        assertThat(payments.findByOrderId(order.getId())).isEmpty();
     }
 
     @Test
     void 다른_회원이_결제_완료를_요청하면_404를_반환하고_포트원을_호출하지_않는다() {
-        PaymentEntity payment = PaymentEntity.ready("payment-1", ORDER_ID, USER_ID, 1_000);
-        when(payments.findByPaymentId("payment-1")).thenReturn(Optional.of(payment));
+        OrderEntity order = givenOrderExpiringAt(LocalDateTime.now().plusHours(1));
+        PaymentEntity payment = payments.save(PaymentEntity.ready(
+                "payment-1",order.getId(), order.getUserId(), 1_000
+        ));
 
         ResponseStatusException error = assertThrows(
                 ResponseStatusException.class,
-                () -> service.complete("payment-1", 2L)
+                () -> service.complete(payment.getPaymentId(), payment.getUserId() + 1L)
         );
 
         assertThat(error.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
@@ -98,12 +99,13 @@ class PaymentServiceTest {
         verifyNoInteractions(portOne);
     }
 
-    private void givenOrderExpiringAt(LocalDateTime expiresAt) {
-        OrderEntity order = OrderEntity.pending(
-                ORDER_NO, USER_ID, 20L, 30L, 1, 1_000, expiresAt
-        );
-        setField(order, "id", ORDER_ID); // 실제 저장 시 DB가 부여하는 주문 PK
-        when(orders.findLockedByOrderNoAndUserId(ORDER_NO, USER_ID))
-                .thenReturn(Optional.of(order));
+    private OrderEntity givenOrderExpiringAt(LocalDateTime expiresAt) {
+        UserEntity buyer = users.save(UserEntity.create(
+                "test@example.com","encoded","홍길동","길동","01000001111"
+        ));
+
+        return orders.save(OrderEntity.pending(
+                ORDER_NO, buyer.getId(),20L,30L,1,1_000,expiresAt
+        ));
     }
 }
