@@ -1,0 +1,106 @@
+# 재고 선점 동시성 제어 — 진행 계획 (작업 지침)
+
+> "plan.md 보고 N단계 진행해"라는 요청을 받으면 이 문서부터 읽고 진행한다.
+> 각 단계를 끝내면 이 문서의 **진행 현황**과 **단계별 메모**를 갱신한다.
+
+## 진행 현황
+| 단계 | 방식 | 상태 | 문서 |
+|---|---|---|---|
+| 0 | 동시성 처리 없음 (문제 재현) | ✅ 완료 | 00-no-lock.md |
+| 1 | synchronized → ReentrantLock | ⬜ | 01-synchronized.md |
+| 2 | DB 락: 비관적 락 → 낙관적 락 → 조건부 UPDATE | ⬜ | 02-db-lock.md |
+| 3 | MySQL 네임드 락 (선택) | ⬜ | 03-named-lock.md |
+| 4 | Redis 분산 락: Lettuce 스핀 락 → Redisson | ⬜ | 04-redis-lock.md |
+| 5 | Redis 원자 연산: DECR → Lua 스크립트 | ⬜ | 05-redis-atomic.md |
+| 6 | 재고 row 분할 + SKIP LOCKED, 대기열 (심화) | ⬜ | 06-*.md |
+| 마지막 | k6/nGrinder 부하 테스트로 방식별 TPS·응답시간 비교 | ⬜ | 99-benchmark.md |
+
+## 각 단계 공통 작업 순서
+1. `StockReserver`의 새 구현체를 `server-api/.../order/stock/`에 추가한다.
+   - 락이 트랜잭션 바깥을 감싸야 하는 방식(synchronized, 네임드 락, Redis 락)은 `OrderService.create`를 감싸는 **Facade**를 만든다. 락 획득 → 트랜잭션(재고 차감 + 주문 저장) 커밋 → 락 해제 순서가 되게 한다.
+2. 동시성 테스트를 추가한다: `server-api/src/test/.../order/concurrency/<방식>OrderConcurrencyTest`
+   - `MySqlContainerTestSupport`를 상속하고 `ConcurrencyRunner.run(100, ...)`를 쓴다.
+   - 정상 단언: `orderCount == 5`, `remainingStock == 0`, `success == 5`, `orderCount == 총재고 − 남은 재고`
+   - "실패하는 현상"을 보여 주는 게 목적인 경우(예: synchronized + @Transactional)는 0단계처럼 **문제를 단언하는 재현 테스트**로 만든다.
+   - 로그 형식: `log.info("[방식] {} | 주문 수={}, 남은 재고={}, 실제 차감={}", result, ...)`
+3. 실행: Docker가 켜져 있어야 한다.
+   - `./gradlew :server-api:test --tests "*XxxOrderConcurrencyTest*"`
+   - 마지막에 `./gradlew :server-api:test` 전체를 돌린다.
+4. **실제 실행 결과 수치로** `docs/order/NN-*.md`를 작성하고 `docs/order/README.md` 표를 갱신한다. 포트폴리오용이다.
+5. 이 문서의 진행 현황과 단계별 메모를 갱신한다.
+6. 커밋은 사용자가 요청할 때만 한다.
+
+## 단계 문서(NN-*.md) 작성 규칙
+- 한국어로 쓰고, `00-no-lock.md`의 구조를 따른다.
+  1. 이전 단계의 문제
+  2. 해결을 위한 구현 (핵심 코드 발췌)
+  3. 결과 (기대값/실제값 표 + 로그)
+  4. 원인 분석 또는 동작 원리 (필요하면 트랜잭션 타임라인 표)
+  5. 현재 방식의 한계와 다음 단계
+  6. 관련 코드
+- 수치는 반드시 실제 테스트 출력에서 가져온다. 추정한 값은 쓰지 않는다.
+
+## 현재 구조 (0단계 기준)
+- `OrderController`: `POST /api/v1/orders`
+  - `@AuthenticationPrincipal CustomUserDetails`로 사용자를 받는다.
+  - `ApiResponse.ok(orderService.create(...), "주문이 생성되었습니다.")`로 응답한다.
+- `OrderService.create(Long userId, String eventId)`: `@Transactional`, 반환은 `OrderCreateResponse`
+  1. `stockReserver.reserve(eventId, ORDER_QUANTITY)`
+  2. `event.isOpen(now)`가 아니면 `EVENT_NOT_OPEN` (예외로 차감도 롤백)
+  3. `OrderEntity.pending(userId, event.getId(), qty, price*qty, now + ORDER_EXPIRE_MINUTES)` 저장. orderNo(UUID)는 엔티티가 만든다.
+- `StockReserver.reserve(String eventId, int quantity)`
+  - 반환: 재고를 차감한 `EventEntity`
+  - 예외: 이벤트가 없으면 `EVENT_NOT_FOUND`, 재고가 부족하면 `OUT_OF_STOCK` (`BusinessException`)
+  - 계약: 호출자의 트랜잭션 안에서 실행된다.
+  - 구현체가 둘 이상이 되면 주입이 모호해진다. 1단계에서 `@Primary`, `@Qualifier`, 프로퍼티(`kift.order.stock-strategy`) 중 하나로 선택 방식을 정한다. 테스트에서는 원하는 구현체를 지정할 수 있어야 한다.
+- `EventEntity`
+  - `isOpen(now)`, `hasStock(qty)`, `decreaseStock(qty)` (부족하면 `IllegalStateException`)
+  - 재고 필드는 `totalStock`과 `remainingStock`이다.
+  - 외부 식별자는 `eventId`(UUID 문자열)이고, PK는 `id`(Long)다.
+- `OrderErrorCode`: `EVENT_NOT_FOUND`(404), `EVENT_NOT_OPEN`(409), `OUT_OF_STOCK`(409)
+- 기존 `EventRepository.findForUpdateByEventId`가 이미 `PESSIMISTIC_WRITE`로 정의돼 있다 (이벤트 수정/삭제용). 2단계에서 재사용하거나 참고한다.
+
+## 테스트 인프라
+- `MySqlContainerTestSupport`
+  - `@SpringBootTest` + static `org.testcontainers.mysql.MySQLContainer("mysql:8.0")`
+  - `JpaConfig`가 `spring.datasource.jdbc-url`을 직접 바인딩하는 커스텀 Hikari DataSource라서 `@ServiceConnection`이 적용되지 않는다. `@DynamicPropertySource`로 jdbc-url, username, password를 덮어쓴다.
+- `ConcurrencyRunner.run(requestCount, IntConsumer)`
+  - 스레드 풀 32개, ready/start 래치로 동시에 출발시킨다. 60초 타임아웃이다.
+  - `Result(requests, success, failures(에러코드별), elapsedMs)`를 반환한다.
+- 의존성(`server-api/build.gradle`): `spring-boot-testcontainers`, `testcontainers-junit-jupiter`, `testcontainers-mysql`
+- 테스트 메서드에는 `@Transactional`을 붙이지 않는다. 정리는 `@AfterEach`의 `deleteAllInBatch()`로 한다.
+- 감사 필드(`createdBy` 등)는 인증 정보가 없으면 `SecurityAuditorAware`가 0L을 넣는다. 테스트에서 별도 처리가 필요 없다.
+
+## 프로젝트 컨벤션 (지킬 것)
+- 요청 DTO의 검증 메시지는 `XxxFieldRules` 상수로 관리한다 (`OrderFieldRules`, `EventFieldRules` 등).
+- 응답 DTO는 `static from(Entity)` 팩토리로 만든다. **서비스가 응답 DTO를 반환**하고, 컨트롤러는 `ApiResponse.ok(..., "메시지")`로 감싸기만 한다.
+- 응답에 내부 PK(id, userId, eventId Long)는 노출하지 않는다.
+- 에러는 도메인별 `XxxErrorCode implements ErrorCode` + `BusinessException`으로 처리한다.
+- 서비스에서 사용자 존재 확인을 다시 하지 않는다. `JWTVerificationFilter`가 요청마다 `findByEmailAndDeletedFalse`로 이미 확인한다.
+- 사용자와는 한국어로 대화한다.
+
+## 단계별 메모
+### 0단계 (완료)
+- 결과: 재고 5개, 요청 100건 → 성공 50, 주문 50, 남은 재고 0, 실제 차감 5. 두 번 실행해서 두 번 다 같았다.
+- 문제: 초과 판매 + 갱신 유실. 원인은 읽기→판단→쓰기가 원자적이지 않은 것, dirty checking이 계산한 값을 그대로 덮어쓰는 것, REPEATABLE READ의 스냅샷 읽기다.
+- 참고: 전체 테스트를 한 번 돌렸을 때 결과 XML에 실패 테스트가 없는데도 Gradle이 `:server-api:test FAILED`를 낸 적이 있다. 재실행하니 통과했다. 다시 나오면 `--info` 로그로 원인을 확인한다.
+
+### 1단계 (예정): synchronized → ReentrantLock
+- 먼저 `@Transactional` 메서드 안에 synchronized를 건다. 락이 커밋보다 먼저 풀려서 여전히 실패하는 것을 재현한다 (재현 테스트).
+- 그다음 Facade에서 synchronized로 트랜잭션 전체를 감싸 성공시킨다.
+- ReentrantLock을 이벤트별 `ConcurrentHashMap<eventId, Lock>` + tryLock 타임아웃으로 개선한다.
+- 한계: 서버가 2대 이상이면 무의미하다 (가능하면 포트 2개로 띄워 확인). 이벤트 단위가 아닌 전역 직렬화이고, 처리량이 낮다.
+
+### 2단계 (예정): DB 락
+- 비관적 락: `SELECT ... FOR UPDATE`로 재고를 조회한다.
+- 낙관적 락: `EventEntity`에 `@Version`을 추가하고 재시도한다. 충돌이 몰리는 선착순에서는 재시도가 폭주하는 것을 관찰한다.
+- 조건부 UPDATE: `UPDATE ... SET remaining_stock = remaining_stock - :qty WHERE event_id = :id AND remaining_stock >= :qty`
+  - `@Modifying(clearAutomatically = true)`를 쓴다.
+  - 반환값이 0이면 `OUT_OF_STOCK`이다.
+  - 차감 후 가격과 PK가 필요하므로 이벤트 조회 순서에 주의한다.
+- 공통 주의: 트랜잭션을 짧게 유지한다 (외부 API 호출 금지). 재고 복구도 원자적 UPDATE로 한다.
+
+### 이후 단계 공통 고려사항
+- 1인 1개 제한: `(userId, eventId)` 유니크 제약이나 Redis SET을 쓴다.
+- 결제 실패나 만료 시 재고를 복구한다. `UPDATE orders SET status='EXPIRED' WHERE id=? AND status='PENDING'`이 1을 반환한 쪽만 복구한다.
+- Redis 단계에서는 `server-api`에 Redis 의존성과 Testcontainers Redis가 필요하다. `server-chat`에 이미 `RedisConfig`와 `compose.yaml`이 있으니 참고한다.

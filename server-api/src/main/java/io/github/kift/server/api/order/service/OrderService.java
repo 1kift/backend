@@ -1,32 +1,52 @@
 package io.github.kift.server.api.order.service;
 
+import io.github.kift.common.web.exception.BusinessException;
+import io.github.kift.domain.event.entity.EventEntity;
 import io.github.kift.domain.order.entity.OrderEntity;
 import io.github.kift.domain.order.repository.OrderRepository;
+import io.github.kift.server.api.order.dto.OrderCreateResponse;
+import io.github.kift.server.api.order.exception.OrderErrorCode;
+import io.github.kift.server.api.order.stock.StockReserver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class OrderService {
 
-    private final OrderRepository orderRepository;
+    static final int ORDER_QUANTITY = 1;
+    static final long ORDER_EXPIRE_MINUTES = 1;
 
-    //시간이 되었을때 버튼을 누르면 실행
+    private final OrderRepository orderRepository;
+    private final StockReserver stockReserver;
+
+    /**
+     * 구매하기 버튼: 재고를 선점하고 결제 대기(PENDING) 주문을 만든다.
+     * 재고 차감과 주문 저장은 한 트랜잭션이다. 어느 쪽이든 실패하면 둘 다 롤백된다.
+     */
     @Transactional
-    public String create(Long userId, Long eventId, Long productId) {
-        String orderNo = UUID.randomUUID().toString();
-        LocalDateTime expiredAt = LocalDateTime.now().plusMinutes(1); //1분 뒤 만료
+    public OrderCreateResponse create(Long userId, String eventId) {
+        LocalDateTime now = LocalDateTime.now();
+
+        EventEntity event = stockReserver.reserve(eventId, ORDER_QUANTITY);
+
+        // 예외가 나면 위의 재고 차감도 롤백된다.
+        if (!event.isOpen(now)) {
+            throw new BusinessException(OrderErrorCode.EVENT_NOT_OPEN);
+        }
 
         OrderEntity order = OrderEntity.pending(
-                orderNo, userId, eventId, productId, 1, 1_000, expiredAt
+                userId,
+                event.getId(),
+                ORDER_QUANTITY,
+                event.getPrice() * ORDER_QUANTITY,
+                now.plusMinutes(ORDER_EXPIRE_MINUTES)
         );
-
         orderRepository.save(order);
-        return orderNo;
-    }
 
+        return OrderCreateResponse.from(order);
+    }
 }

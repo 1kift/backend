@@ -72,4 +72,21 @@ public class EventEntity extends BaseEntity {
     public boolean isStarted(LocalDateTime now) {
         return !now.isBefore(openAt);
     }
+
+    // 지금 구매할 수 있는 이벤트인지 (openAt <= now < closeAt, OPEN 상태)
+    public boolean isOpen(LocalDateTime now) {
+        return status == EventStatus.OPEN && isStarted(now) && now.isBefore(closeAt);
+    }
+
+    public boolean hasStock(int quantity) {
+        return remainingStock >= quantity;
+    }
+
+    // 재고가 음수가 되지 않게 막는 최소한의 보호. 동시성까지 막아 주지는 않는다.
+    public void decreaseStock(int quantity) {
+        if (!hasStock(quantity)) {
+            throw new IllegalStateException("남은 재고(" + remainingStock + ")보다 많이 차감할 수 없습니다: " + quantity);
+        }
+        this.remainingStock -= quantity;
+    }
 }
