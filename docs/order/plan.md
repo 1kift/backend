@@ -20,6 +20,7 @@
    - 락이 트랜잭션 바깥을 감싸야 하는 방식(synchronized, 네임드 락, Redis 락)은 `OrderService.create`를 감싸는 **Facade**를 만든다. 락 획득 → 트랜잭션(재고 차감 + 주문 저장) 커밋 → 락 해제 순서가 되게 한다.
 2. 동시성 테스트를 추가한다: `server-api/src/test/.../order/concurrency/stageN/<방식>OrderConcurrencyTest` (N = 단계 번호)
    - `concurrency/support`의 `MySqlContainerTestSupport`를 상속하고 `ConcurrencyRunner.run(100, ...)`를 쓴다.
+   - 기본값(`no-lock`)이어도 `@TestPropertySource(properties = "kift.order.stock-strategy=...")`로 재고 차감 방식을 항상 명시한다. Facade 테스트도 마찬가지다.
    - 정상 단언: `orderCount == 5`, `remainingStock == 0`, `success == 5`, `orderCount == 총재고 − 남은 재고`
    - "실패하는 현상"을 보여 주는 게 목적인 경우(예: synchronized + @Transactional)는 0단계처럼 **문제를 단언하는 재현 테스트**로 만든다.
    - 로그 형식: `log.info("[방식] {} | 주문 수={}, 남은 재고={}, 실제 차감={}", result, ...)`

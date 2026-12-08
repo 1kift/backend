@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.TestPropertySource;
 
 import java.time.LocalDateTime;
 
@@ -20,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * 1단계: Facade에서 synchronized로 트랜잭션 전체를 감싸면 재고만큼만 주문이 생긴다.
  */
+@TestPropertySource(properties = "kift.order.stock-strategy=no-lock")
 class SynchronizedFacadeOrderConcurrencyTest extends MySqlContainerTestSupport {
 
     private static final Logger log = LoggerFactory.getLogger(SynchronizedFacadeOrderConcurrencyTest.class);

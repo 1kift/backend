@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.TestPropertySource;
 
 import java.time.LocalDateTime;
 
@@ -23,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>테스트 메서드에 @Transactional을 붙이지 않는다. 붙이면 테스트 트랜잭션이 커밋되지 않아
  * 다른 스레드가 이벤트를 못 보고, 각 요청이 자기 트랜잭션에서 돈다는 전제도 깨진다.
  */
+@TestPropertySource(properties = "kift.order.stock-strategy=no-lock")
 class NoLockOrderConcurrencyTest extends MySqlContainerTestSupport {
 
     private static final Logger log = LoggerFactory.getLogger(NoLockOrderConcurrencyTest.class);

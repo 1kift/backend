@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.TestPropertySource;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -23,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 1단계 개선: 이벤트별 ReentrantLock + tryLock 타임아웃.
  * 서버 1대면 정상이지만, 서버 2대(락 맵이 따로인 Facade 2개)면 다시 깨지는 것을 재현한다.
  */
+@TestPropertySource(properties = "kift.order.stock-strategy=no-lock")
 class ReentrantLockOrderConcurrencyTest extends MySqlContainerTestSupport {
 
     private static final Logger log = LoggerFactory.getLogger(ReentrantLockOrderConcurrencyTest.class);
