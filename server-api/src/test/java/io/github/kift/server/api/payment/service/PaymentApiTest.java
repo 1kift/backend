@@ -1,29 +1,39 @@
 package io.github.kift.server.api.payment.service;
 
 import io.github.kift.domain.order.entity.OrderEntity;
+import io.github.kift.domain.order.entity.OrderStatus;
 import io.github.kift.domain.order.repository.OrderRepository;
 import io.github.kift.domain.payment.entity.PaymentEntity;
 import io.github.kift.domain.payment.entity.PaymentStatus;
 import io.github.kift.domain.payment.repository.PaymentRepository;
+import io.github.kift.server.api.payment.application.port.out.GatewayPayment;
+import io.github.kift.server.api.payment.application.port.out.PaymentGateway;
 import io.github.kift.server.api.support.ApiTest;
-import io.portone.sdk.server.payment.PaymentClient;
 import io.restassured.response.ValidatableResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.equalTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 class PaymentApiTest extends ApiTest {
 
     @Autowired OrderRepository orders;
     @Autowired PaymentRepository payments;
 
-    @MockitoBean PaymentClient portOne;
+    @MockitoBean PaymentGateway paymentGateway;
+
+    @Value("${portone.store-id}") String storeId;
 
     @Test
     void 같은_주문으로_결제를_두_번_준비하면_한_번만_저장하고_같은_결제번호를_반환한다() {
@@ -66,7 +76,26 @@ class PaymentApiTest extends ApiTest {
 
         PaymentEntity payment = payments.findByOrderId(10L).orElseThrow();
         assertThat(payment.getPaymentStatus()).isEqualTo(PaymentStatus.READY);
-        verifyNoInteractions(portOne);
+        verifyNoInteractions(paymentGateway);
+    }
+
+    @Test
+    void 결제에_성공하면_결제와_주문이_모두_PAID가_된다() {
+        OrderEntity order = givenOrderExpiringAt(LocalDateTime.now().plusHours(1));
+        payments.save(PaymentEntity.ready("payment-1", order.getId(), USER_ID, 1_000));
+        when(paymentGateway.getPayment("payment-1"))
+                .thenReturn(new GatewayPayment.Paid("tx-1", 1_000, "KRW", storeId, Instant.now()));
+
+        loginRequest()
+                .body("""
+                        {"paymentId": "payment-1"}
+                        """)
+                .when().post("/api/v1/payments/complete")
+                .then().statusCode(200);
+
+        assertThat(payments.findByOrderId(order.getId()).orElseThrow().getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
+        verify(paymentGateway, never()).refund(any(), any());
     }
 
     private ValidatableResponse prepare(OrderEntity order) {
