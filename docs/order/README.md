@@ -8,7 +8,7 @@
 | 1 | synchronized / ReentrantLock | [01-synchronized.md](01-synchronized.md) | ❌ 트랜잭션 안: 주문 46건<br>✅ Facade: 5건<br>❌ 서버 2대: 10건 |
 | 2 | DB 락 (비관적 락 → 낙관적 락 → 조건부 UPDATE) | [02-db-lock.md](02-db-lock.md) | ✅ 세 방식 모두 5건<br>(낙관적 락 재시도 21회) |
 | 3 | Redis 분산 락 (Lettuce → Redisson) | [03-redis-lock.md](03-redis-lock.md) | ✅ 두 방식 모두 5건<br>✅ 서버 2대: 5건 |
-| 4 | Redis 원자 연산 (DECR → Lua) | — | |
+| 4 | Redis 원자 연산 (DECR → Lua) | [04-redis-atomic.md](04-redis-atomic.md) | ✅ 두 방식 모두 5건<br>(재고 없는 95건은 DB에 가지 않음) |
 | 5 | 재고 row 분할 + SKIP LOCKED, 대기열 | — | |
 
 <br>

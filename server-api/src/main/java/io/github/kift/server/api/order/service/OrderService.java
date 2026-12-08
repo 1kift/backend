@@ -17,7 +17,8 @@ import java.time.LocalDateTime;
 @RequiredArgsConstructor
 public class OrderService {
 
-    static final int ORDER_QUANTITY = 1;
+    // 4단계 Redis 재고 Facade도 같은 수량만큼 Redis 재고를 줄여야 해서 public으로 연다.
+    public static final int ORDER_QUANTITY = 1;
     static final long ORDER_EXPIRE_MINUTES = 1;
 
     private final OrderRepository orderRepository;

@@ -10,7 +10,7 @@
 | 1 | synchronized → ReentrantLock | ✅ 완료 | 01-synchronized.md |
 | 2 | DB 락: 비관적 락 → 낙관적 락 → 조건부 UPDATE | ✅ 완료 | 02-db-lock.md |
 | 3 | Redis 분산 락: Lettuce 스핀 락 → Redisson | ✅ 완료 | 03-redis-lock.md |
-| 4 | Redis 원자 연산: DECR → Lua 스크립트 | ⬜ | 04-redis-atomic.md |
+| 4 | Redis 원자 연산: DECR → Lua 스크립트 | ✅ 완료 | 04-redis-atomic.md |
 | 5 | 재고 row 분할 + SKIP LOCKED, 대기열 (심화) | ⬜ | 05-*.md |
 | 마지막 | k6/nGrinder 부하 테스트로 방식별 TPS·응답시간 비교 | ⬜ | 99-benchmark.md |
 
@@ -43,7 +43,7 @@
 - 단계를 끝내면 README 단계 표의 "문서"와 "결과" 칸을 채운다.
 - 수치는 반드시 실제 테스트 출력에서 가져온다. 추정한 값은 쓰지 않는다.
 
-## 현재 구조 (3단계 기준)
+## 현재 구조 (4단계 기준)
 - `OrderController`: `POST /api/v1/orders`
   - `@AuthenticationPrincipal CustomUserDetails`로 사용자를 받는다.
   - `ApiResponse.ok(orderService.create(...), "주문이 생성되었습니다.")`로 응답한다.
@@ -63,6 +63,12 @@
     - Lettuce: `SET NX PX` 스핀, 토큰(UUID) + Lua로 해제. `kift.order.lock-lease-time` 기본 5s, `kift.order.lock-spin-interval` 기본 20ms. 관찰용 시도 카운터(`attemptCount()`, `resetAttemptCount()`).
     - Redisson: `tryLock(wait)` (leaseTime 없음 → watchdog), `isHeldByCurrentThread()` 확인 후 unlock.
     - 둘 다 **`kift.order.redis-lock.enabled=true`일 때만** 빈이 생긴다(`RedissonConfig`도 같음). Redisson이 빈 생성 시 바로 연결하기 때문이다. 기본은 false.
+  - `RedisStockOrderFacade`(추상) → `RedisDecrOrderFacade`, `RedisLuaOrderFacade` (4단계): Redis 재고 차감 → `orderService.create` → 예외면 `INCRBY`로 보상 후 다시 던짐. 관찰용 카운터 `restoreCount()`(+ DECR은 `negativeCount()`), `resetCounters()`. DB 차감은 `conditional-update`와 함께 쓴다 (사용자 결정).
+    - DECR: `exists` 아니면 `STOCK_NOT_LOADED`, `DECRBY` 결과 < 0이면 `INCRBY`로 되돌리고 `OUT_OF_STOCK`.
+    - Lua: 키 없음 `-2` → `STOCK_NOT_LOADED`, 부족 `-1` → `OUT_OF_STOCK`.
+- `order/redis/RedisStockService` (4단계): 키 `event:stock:{eventId}`. `load(eventId)`로 DB `remainingStock`을 Redis에 적재(덮어쓰기). **오픈 전에 미리 적재**하는 방식이다 (사용자 결정. 첫 요청 때 자동 적재는 하지 않음). 운영에서 언제 `load`할지는 미정. 키가 없으면 주문 실패(`STOCK_NOT_LOADED`).
+- Redis 재고 빈(`RedisStockService`, 두 Facade)은 **`kift.order.redis-stock.enabled=true`일 때만** 생긴다. 기본 false.
+- `OrderService.ORDER_QUANTITY`는 4단계 Facade가 쓰도록 public이다.
 - Redis: `spring-boot-starter-data-redis` + `org.redisson:redisson:4.8.0`(starter 아닌 core, `order/config/RedissonConfig`에서 빈 생성). 주소는 `spring.data.redis.host/port`(application.yaml에 localhost:6379, server-chat과 같은 Redis).
 - `stock-strategy` 값: `no-lock`(기본), `synchronized`, `pessimistic`, `optimistic`, `conditional-update`
   - 컨트롤러는 아직 `OrderService`를 바로 호출한다. 운영 경로에 어떤 방식을 쓸지는 정하지 않았다.
@@ -71,7 +77,7 @@
   - 재고 필드는 `totalStock`과 `remainingStock`이다.
   - `stockVersion`(2단계): 낙관적 락 전용 일반 컬럼. **JPA `@Version`이 아니다.** `@Version`을 쓰면 dirty checking에 버전 검사가 들어가 0·1단계 재현이 깨지므로 쓰지 않기로 했다 (사용자 결정).
   - 외부 식별자는 `eventId`(UUID 문자열)이고, PK는 `id`(Long)다.
-- `OrderErrorCode`: `EVENT_NOT_FOUND`(404), `EVENT_NOT_OPEN`(409), `OUT_OF_STOCK`(409), `ORDER_LOCK_TIMEOUT`(503, 1단계 추가), `ORDER_RETRY_EXHAUSTED`(503, 2단계 추가)
+- `OrderErrorCode`: `EVENT_NOT_FOUND`(404), `EVENT_NOT_OPEN`(409), `OUT_OF_STOCK`(409), `ORDER_LOCK_TIMEOUT`(503, 1단계 추가), `ORDER_RETRY_EXHAUSTED`(503, 2단계 추가), `STOCK_NOT_LOADED`(503, 4단계 추가)
 - `EventRepository`
   - `findForUpdateByEventId`: `PESSIMISTIC_WRITE`. 이벤트 수정/삭제와 2단계 비관적 락이 같이 쓴다.
   - `updateStockIfVersionMatches(id, version, newStock)`, `decreaseStockIfAvailable(eventId, qty)`: 2단계. `@Modifying(clearAutomatically = true)` 벌크 UPDATE라 감사 필드가 갱신되지 않는다.
@@ -81,7 +87,7 @@
 - `MySqlContainerTestSupport`
   - `@SpringBootTest` + static `org.testcontainers.mysql.MySQLContainer("mysql:8.0")`
   - `JpaConfig`가 `spring.datasource.jdbc-url`을 직접 바인딩하는 커스텀 Hikari DataSource라서 `@ServiceConnection`이 적용되지 않는다. `@DynamicPropertySource`로 jdbc-url, username, password를 덮어쓴다.
-- `RedisContainerTestSupport extends MySqlContainerTestSupport` (3단계): static `GenericContainer("redis:7.4")`, `@DynamicPropertySource`로 `spring.data.redis.host/port`와 `kift.order.redis-lock.enabled=true`를 넣는다. `redisAddress()`로 테스트용 RedissonClient를 따로 만들 수 있다.
+- `RedisContainerTestSupport extends MySqlContainerTestSupport` (3단계): static `GenericContainer("redis:7.4")`, `@DynamicPropertySource`로 `spring.data.redis.host/port`와 `kift.order.redis-lock.enabled=true`, `kift.order.redis-stock.enabled=true`를 넣는다. `redisAddress()`로 테스트용 RedissonClient를 따로 만들 수 있다.
 - `ConcurrencyRunner.run(requestCount, IntConsumer)`
   - 스레드 풀 32개, ready/start 래치로 동시에 출발시킨다. 60초 타임아웃이다.
   - `Result(requests, success, failures(에러코드별), elapsedMs)`를 반환한다.
@@ -132,7 +138,16 @@
 - 서버 2대 모사: 1단계처럼 Facade 2개를 `new`로 만들었다. Redisson은 서버마다 `RedissonClient`도 따로 만들었다.
 - 남은 한계: 같은 이벤트는 여전히 완전 직렬화(재고 없는 요청도 락을 잡고 확인), 단일 Redis 장애, 락(Redis)과 재고(DB)가 다른 저장소.
 
+### 4단계 (완료): Redis 원자 연산
+- 결과 (stage4만 2회 + 전체 테스트 1회, 문서에는 두 번째 값을 씀):
+  - DECR / Lua 정상 판매: 주문 5, DB 재고 0, Redis 재고 0, 성공 5. 3회 동일. DECR 음수 되돌림 95회(매번), Lua는 0. 보상 0 (DB 트랜잭션 진입 5건뿐).
+  - 보상(판매 시작 전 이벤트): 주문 0, DB 재고 5, Redis 재고 5로 복구. 3회 동일. `EVENT_NOT_OPEN` 수는 DECR 5 → 7 → 6, Lua 5 → 5 → 5. 나머지는 `OUT_OF_STOCK`.
+  - 관찰: 보상 테스트에서 주문이 0건인데도 93~95건이 `OUT_OF_STOCK`을 받았다 (DB 트랜잭션 동안 Redis 재고가 0 → "일시적 품절").
+  - Lua 적재 누락: 10건 모두 `STOCK_NOT_LOADED`, 키를 만들지 않음.
+  - 소요: Lua 163 → 202 → 224ms (3단계 락 2~3초). 비교에는 쓰지 않음.
+- 남은 한계: 재고 두 곳(적재·보상·대사 필요), 일시적 품절, 보상 전 서버 장애 시 Redis 재고 손실(덜 파는 쪽), Redis 장애, 적재 시점 미정. 대사 작업은 구현하지 않았다.
+
 ### 이후 단계 공통 고려사항
 - 1인 1개 제한: `(userId, eventId)` 유니크 제약이나 Redis SET을 쓴다.
-- 결제 실패나 만료 시 재고를 복구한다. `UPDATE orders SET status='EXPIRED' WHERE id=? AND status='PENDING'`이 1을 반환한 쪽만 복구한다.
-- Redis 의존성과 Testcontainers Redis는 3단계에서 갖췄다. 4단계(Redis 원자 연산)는 `RedisContainerTestSupport`와 `redis-lock.enabled` 같은 조건부 활성화 패턴을 그대로 쓰면 된다. Redis 재고와 DB 재고·주문의 정합성을 어떻게 맞출지 먼저 정한다.
+- 결제 실패나 만료 시 재고를 복구한다. `UPDATE orders SET status='EXPIRED' WHERE id=? AND status='PENDING'`이 1을 반환한 쪽만 복구한다. 4단계 방식을 쓰면 Redis 재고도 같이 복구해야 한다.
+- Redis를 쓰는 테스트는 `RedisContainerTestSupport`를 상속하고, 새 Redis 기능도 `kift.order.redis-*.enabled` 같은 조건부 활성화 패턴을 따른다.
