@@ -7,7 +7,7 @@
 | 0 | 동시성 처리 없음 (문제 재현) | [00-no-lock.md](00-no-lock.md) | ❌ 재고 5개에 주문 50건 |
 | 1 | synchronized / ReentrantLock | [01-synchronized.md](01-synchronized.md) | ❌ 트랜잭션 안: 주문 46건<br>✅ Facade: 5건<br>❌ 서버 2대: 10건 |
 | 2 | DB 락 (비관적 락 → 낙관적 락 → 조건부 UPDATE) | [02-db-lock.md](02-db-lock.md) | ✅ 세 방식 모두 5건<br>(낙관적 락 재시도 21회) |
-| 3 | Redis 분산 락 (Lettuce → Redisson) | — | |
+| 3 | Redis 분산 락 (Lettuce → Redisson) | [03-redis-lock.md](03-redis-lock.md) | ✅ 두 방식 모두 5건<br>✅ 서버 2대: 5건 |
 | 4 | Redis 원자 연산 (DECR → Lua) | — | |
 | 5 | 재고 row 분할 + SKIP LOCKED, 대기열 | — | |
 
@@ -53,6 +53,7 @@ POST /api/v1/orders
 | 항목 | 설정 |
 |---|---|
 | DB | 실제 MySQL 8.0 (Testcontainers) |
+| Redis | Redis 7.4 (Testcontainers, 3단계부터) |
 | 시나리오 | 재고 5개 이벤트에 **사용자 100명이 동시에** 구매 요청 |
 | 동시 실행 | 스레드 32개가 `CountDownLatch`에서 대기하다 한 번에 출발 |
 | 커넥션 풀 | HikariCP 기본값 10개 |

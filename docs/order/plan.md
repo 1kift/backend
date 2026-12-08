@@ -9,7 +9,7 @@
 | 0 | 동시성 처리 없음 (문제 재현) | ✅ 완료 | 00-no-lock.md |
 | 1 | synchronized → ReentrantLock | ✅ 완료 | 01-synchronized.md |
 | 2 | DB 락: 비관적 락 → 낙관적 락 → 조건부 UPDATE | ✅ 완료 | 02-db-lock.md |
-| 3 | Redis 분산 락: Lettuce 스핀 락 → Redisson | ⬜ | 03-redis-lock.md |
+| 3 | Redis 분산 락: Lettuce 스핀 락 → Redisson | ✅ 완료 | 03-redis-lock.md |
 | 4 | Redis 원자 연산: DECR → Lua 스크립트 | ⬜ | 04-redis-atomic.md |
 | 5 | 재고 row 분할 + SKIP LOCKED, 대기열 (심화) | ⬜ | 05-*.md |
 | 마지막 | k6/nGrinder 부하 테스트로 방식별 TPS·응답시간 비교 | ⬜ | 99-benchmark.md |
@@ -18,7 +18,7 @@
 1. `StockReserver`의 새 구현체를 `server-api/.../order/stock/`에 추가한다.
    - 락이 트랜잭션 바깥을 감싸야 하는 방식(synchronized, Redis 락)은 `OrderService.create`를 감싸는 **Facade**를 만든다. 락 획득 → 트랜잭션(재고 차감 + 주문 저장) 커밋 → 락 해제 순서가 되게 한다.
 2. 동시성 테스트를 추가한다: `server-api/src/test/.../order/concurrency/stageN/<방식>OrderConcurrencyTest` (N = 단계 번호)
-   - `concurrency/support`의 `MySqlContainerTestSupport`를 상속하고 `ConcurrencyRunner.run(100, ...)`를 쓴다.
+   - `concurrency/support`의 `MySqlContainerTestSupport`(Redis가 필요하면 `RedisContainerTestSupport`)를 상속하고 `ConcurrencyRunner.run(100, ...)`를 쓴다.
    - 기본값(`no-lock`)이어도 `@TestPropertySource(properties = "kift.order.stock-strategy=...")`로 재고 차감 방식을 항상 명시한다. Facade 테스트도 마찬가지다.
    - 정상 단언: `orderCount == 5`, `remainingStock == 0`, `success == 5`, `orderCount == 총재고 − 남은 재고`
    - "실패하는 현상"을 보여 주는 게 목적인 경우(예: synchronized + @Transactional)는 0단계처럼 **문제를 단언하는 재현 테스트**로 만든다.
@@ -43,7 +43,7 @@
 - 단계를 끝내면 README 단계 표의 "문서"와 "결과" 칸을 채운다.
 - 수치는 반드시 실제 테스트 출력에서 가져온다. 추정한 값은 쓰지 않는다.
 
-## 현재 구조 (2단계 기준)
+## 현재 구조 (3단계 기준)
 - `OrderController`: `POST /api/v1/orders`
   - `@AuthenticationPrincipal CustomUserDetails`로 사용자를 받는다.
   - `ApiResponse.ok(orderService.create(...), "주문이 생성되었습니다.")`로 응답한다.
@@ -59,6 +59,11 @@
 - Facade (`order/facade/`): 락이 트랜잭션 바깥을 감싸야 하는 방식에 쓴다. `OrderService`를 감싸는 별도 빈이고 `@Transactional`을 붙이지 않는다. 테스트가 직접 주입한다.
   - `SynchronizedOrderFacade`, `ReentrantLockOrderFacade` (이벤트별 락 맵, `tryLock`, 대기 시간 `kift.order.lock-wait-timeout` 기본 5s, 실패하면 `ORDER_LOCK_TIMEOUT`)
   - `OptimisticRetryOrderFacade` (2단계): `StockVersionConflictException`이면 새 트랜잭션으로 재시도. `kift.order.optimistic-max-attempts` 기본 50, `kift.order.optimistic-retry-backoff` 기본 10ms, 다 쓰면 `ORDER_RETRY_EXHAUSTED`. 관찰용 재시도 카운터(`retryCount()`, `resetRetryCount()`)가 있다.
+  - `LettuceSpinLockOrderFacade`, `RedissonLockOrderFacade` (3단계): 락 키 `order:lock:{eventId}`, 대기 시간은 `kift.order.lock-wait-timeout` 재사용, 실패하면 `ORDER_LOCK_TIMEOUT`.
+    - Lettuce: `SET NX PX` 스핀, 토큰(UUID) + Lua로 해제. `kift.order.lock-lease-time` 기본 5s, `kift.order.lock-spin-interval` 기본 20ms. 관찰용 시도 카운터(`attemptCount()`, `resetAttemptCount()`).
+    - Redisson: `tryLock(wait)` (leaseTime 없음 → watchdog), `isHeldByCurrentThread()` 확인 후 unlock.
+    - 둘 다 **`kift.order.redis-lock.enabled=true`일 때만** 빈이 생긴다(`RedissonConfig`도 같음). Redisson이 빈 생성 시 바로 연결하기 때문이다. 기본은 false.
+- Redis: `spring-boot-starter-data-redis` + `org.redisson:redisson:4.8.0`(starter 아닌 core, `order/config/RedissonConfig`에서 빈 생성). 주소는 `spring.data.redis.host/port`(application.yaml에 localhost:6379, server-chat과 같은 Redis).
 - `stock-strategy` 값: `no-lock`(기본), `synchronized`, `pessimistic`, `optimistic`, `conditional-update`
   - 컨트롤러는 아직 `OrderService`를 바로 호출한다. 운영 경로에 어떤 방식을 쓸지는 정하지 않았다.
 - `EventEntity`
@@ -76,6 +81,7 @@
 - `MySqlContainerTestSupport`
   - `@SpringBootTest` + static `org.testcontainers.mysql.MySQLContainer("mysql:8.0")`
   - `JpaConfig`가 `spring.datasource.jdbc-url`을 직접 바인딩하는 커스텀 Hikari DataSource라서 `@ServiceConnection`이 적용되지 않는다. `@DynamicPropertySource`로 jdbc-url, username, password를 덮어쓴다.
+- `RedisContainerTestSupport extends MySqlContainerTestSupport` (3단계): static `GenericContainer("redis:7.4")`, `@DynamicPropertySource`로 `spring.data.redis.host/port`와 `kift.order.redis-lock.enabled=true`를 넣는다. `redisAddress()`로 테스트용 RedissonClient를 따로 만들 수 있다.
 - `ConcurrencyRunner.run(requestCount, IntConsumer)`
   - 스레드 풀 32개, ready/start 래치로 동시에 출발시킨다. 60초 타임아웃이다.
   - `Result(requests, success, failures(에러코드별), elapsedMs)`를 반환한다.
@@ -117,7 +123,16 @@
 - 3단계였던 MySQL 네임드 락은 하지 않기로 했다 (사용자 결정). 뒤 단계 번호를 하나씩 당겼고, 다음은 Redis 분산 락이다.
 - 공통 주의: 트랜잭션을 짧게 유지한다 (외부 API 호출 금지). 재고 복구도 원자적 UPDATE로 한다.
 
+### 3단계 (완료): Redis 분산 락
+- 결과 (stage3만 2회 + 전체 테스트 1회, 문서에는 두 번째 값을 씀):
+  - Lettuce 스핀 락: 주문 5, 남은 재고 0, 성공 5. 3회 동일. SET NX 시도 2693 → 2177 → 1897.
+  - Lettuce 서버 2대: 주문 5. 3회 동일. 시도 3071 → 2756 → 2358. 첫 실행 소요 4791ms로 대기 상한 5초에 근접했다.
+  - Redisson / Redisson 서버 2대: 주문 5. 3회 동일.
+  - `ORDER_LOCK_TIMEOUT`은 나오지 않았다. 테스트 후 락 키가 남지 않는 것도 단언한다.
+- 서버 2대 모사: 1단계처럼 Facade 2개를 `new`로 만들었다. Redisson은 서버마다 `RedissonClient`도 따로 만들었다.
+- 남은 한계: 같은 이벤트는 여전히 완전 직렬화(재고 없는 요청도 락을 잡고 확인), 단일 Redis 장애, 락(Redis)과 재고(DB)가 다른 저장소.
+
 ### 이후 단계 공통 고려사항
 - 1인 1개 제한: `(userId, eventId)` 유니크 제약이나 Redis SET을 쓴다.
 - 결제 실패나 만료 시 재고를 복구한다. `UPDATE orders SET status='EXPIRED' WHERE id=? AND status='PENDING'`이 1을 반환한 쪽만 복구한다.
-- Redis 단계에서는 `server-api`에 Redis 의존성과 Testcontainers Redis가 필요하다. `server-chat`에 이미 `RedisConfig`와 `compose.yaml`이 있으니 참고한다.
+- Redis 의존성과 Testcontainers Redis는 3단계에서 갖췄다. 4단계(Redis 원자 연산)는 `RedisContainerTestSupport`와 `redis-lock.enabled` 같은 조건부 활성화 패턴을 그대로 쓰면 된다. Redis 재고와 DB 재고·주문의 정합성을 어떻게 맞출지 먼저 정한다.
