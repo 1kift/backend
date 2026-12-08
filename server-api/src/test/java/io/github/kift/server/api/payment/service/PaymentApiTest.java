@@ -1,29 +1,46 @@
 package io.github.kift.server.api.payment.service;
 
 import io.github.kift.domain.order.entity.OrderEntity;
+import io.github.kift.domain.order.entity.OrderStatus;
 import io.github.kift.domain.order.repository.OrderRepository;
 import io.github.kift.domain.payment.entity.PaymentEntity;
 import io.github.kift.domain.payment.entity.PaymentStatus;
 import io.github.kift.domain.payment.repository.PaymentRepository;
+import io.github.kift.server.api.payment.application.port.out.GatewayPayment;
+import io.github.kift.server.api.payment.application.port.out.PaymentGateway;
 import io.github.kift.server.api.support.ApiTest;
-import io.portone.sdk.server.payment.PaymentClient;
+import io.restassured.RestAssured;
+import io.restassured.http.ContentType;
 import io.restassured.response.ValidatableResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.Base64;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.equalTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 class PaymentApiTest extends ApiTest {
 
     @Autowired OrderRepository orders;
     @Autowired PaymentRepository payments;
 
-    @MockitoBean PaymentClient portOne;
+    @MockitoBean PaymentGateway paymentGateway;
+
+    @Value("${portone.store-id}") String storeId;
+    @Value("${portone.webhook-secret}") String webhookSecret;
 
     @Test
     void 같은_주문으로_결제를_두_번_준비하면_한_번만_저장하고_같은_결제번호를_반환한다() {
@@ -66,7 +83,92 @@ class PaymentApiTest extends ApiTest {
 
         PaymentEntity payment = payments.findByOrderId(10L).orElseThrow();
         assertThat(payment.getPaymentStatus()).isEqualTo(PaymentStatus.READY);
-        verifyNoInteractions(portOne);
+        verifyNoInteractions(paymentGateway);
+    }
+
+    @Test
+    void 결제에_성공하면_결제와_주문이_모두_PAID가_된다() {
+        OrderEntity order = givenOrderExpiringAt(LocalDateTime.now().plusHours(1));
+        payments.save(PaymentEntity.ready("payment-1", order.getId(), USER_ID, 1_000));
+        when(paymentGateway.getPayment("payment-1"))
+                .thenReturn(new GatewayPayment.Paid("tx-1", 1_000, "KRW", storeId, Instant.now()));
+
+        loginRequest()
+                .body("""
+                        {"paymentId": "payment-1"}
+                        """)
+                .when().post("/api/v1/payments/complete")
+                .then().statusCode(200);
+
+        assertThat(payments.findByOrderId(order.getId()).orElseThrow().getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
+        verify(paymentGateway, never()).refund(any(), any());
+    }
+
+    @Test
+    void 주문이_만료된_뒤_결제되면_환불하고_결제는_CANCELLED가_된다() {
+        OrderEntity order = givenOrderExpiringAt(LocalDateTime.now().minusHours(1));
+        payments.save(PaymentEntity.ready("payment-1", order.getId(), USER_ID, 1_000));
+        when(paymentGateway.getPayment("payment-1"))
+                .thenReturn(new GatewayPayment.Paid("tx-1", 1_000, "KRW", storeId, Instant.now()));
+
+        loginRequest()
+                .body("""
+                        {"paymentId": "payment-1"}
+                        """)
+                .when().post("/api/v1/payments/complete")
+                .then().statusCode(200);
+
+        verify(paymentGateway).refund("payment-1", "결제 시간이 지나 자동 환불");
+        assertThat(payments.findByOrderId(order.getId()).orElseThrow().getPaymentStatus()).isEqualTo(PaymentStatus.CANCELLED);
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PENDING);
+    }
+
+    @Test
+    void 결제_완료_웹훅이_두_번_와도_포트원은_한_번만_조회하고_PAID가_된다() throws Exception {
+        OrderEntity order = givenOrderExpiringAt(LocalDateTime.now().plusHours(1));
+        payments.save(PaymentEntity.ready("payment-1", order.getId(), USER_ID, 1_000));
+        when(paymentGateway.getPayment("payment-1"))
+                .thenReturn(new GatewayPayment.Paid("tx-1", 1_000, "KRW", storeId, Instant.now()));
+
+        sendPaidWebhook(webhookSecret).statusCode(200);
+        sendPaidWebhook(webhookSecret).statusCode(200);
+
+        verify(paymentGateway).getPayment("payment-1");
+        assertThat(payments.findByOrderId(order.getId()).orElseThrow().getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
+    }
+
+    @Test
+    void 서명이_틀린_웹훅은_401을_반환하고_포트원을_호출하지_않는다() throws Exception {
+        payments.save(PaymentEntity.ready("payment-1", 10L, USER_ID, 1_000));
+
+        sendPaidWebhook("d3Jvbmc=").statusCode(401);
+
+        assertThat(payments.findByOrderId(10L).orElseThrow().getPaymentStatus()).isEqualTo(PaymentStatus.READY);
+        verifyNoInteractions(paymentGateway);
+    }
+
+    // 포트원처럼 "id.timestamp.body"를 HMAC-SHA256으로 서명해서 보낸다
+    private ValidatableResponse sendPaidWebhook(String secret) throws Exception {
+        String body = """
+                {"type": "Transaction.Paid", "timestamp": "%s",
+                 "data": {"paymentId": "payment-1", "transactionId": "tx-1", "storeId": "%s"}}
+                """.formatted(Instant.now(), storeId);
+        long timestamp = Instant.now().getEpochSecond();
+
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(Base64.getDecoder().decode(secret.replace("whsec_", "")), "HmacSHA256"));
+        byte[] signature = mac.doFinal(("webhook-1." + timestamp + "." + body).getBytes(StandardCharsets.UTF_8));
+
+        return RestAssured.given()
+                .contentType(ContentType.JSON)
+                .header("webhook-id", "webhook-1")
+                .header("webhook-timestamp", timestamp)
+                .header("webhook-signature", "v1," + Base64.getEncoder().encodeToString(signature))
+                .body(body)
+                .when().post("/api/v1/payments/webhook")
+                .then();
     }
 
     private ValidatableResponse prepare(OrderEntity order) {
