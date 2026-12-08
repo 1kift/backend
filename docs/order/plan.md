@@ -9,15 +9,14 @@
 | 0 | 동시성 처리 없음 (문제 재현) | ✅ 완료 | 00-no-lock.md |
 | 1 | synchronized → ReentrantLock | ✅ 완료 | 01-synchronized.md |
 | 2 | DB 락: 비관적 락 → 낙관적 락 → 조건부 UPDATE | ✅ 완료 | 02-db-lock.md |
-| 3 | MySQL 네임드 락 (선택, 진행 여부 미정) | ⬜ | 03-named-lock.md |
-| 4 | Redis 분산 락: Lettuce 스핀 락 → Redisson | ⬜ | 04-redis-lock.md |
-| 5 | Redis 원자 연산: DECR → Lua 스크립트 | ⬜ | 05-redis-atomic.md |
-| 6 | 재고 row 분할 + SKIP LOCKED, 대기열 (심화) | ⬜ | 06-*.md |
+| 3 | Redis 분산 락: Lettuce 스핀 락 → Redisson | ⬜ | 03-redis-lock.md |
+| 4 | Redis 원자 연산: DECR → Lua 스크립트 | ⬜ | 04-redis-atomic.md |
+| 5 | 재고 row 분할 + SKIP LOCKED, 대기열 (심화) | ⬜ | 05-*.md |
 | 마지막 | k6/nGrinder 부하 테스트로 방식별 TPS·응답시간 비교 | ⬜ | 99-benchmark.md |
 
 ## 각 단계 공통 작업 순서
 1. `StockReserver`의 새 구현체를 `server-api/.../order/stock/`에 추가한다.
-   - 락이 트랜잭션 바깥을 감싸야 하는 방식(synchronized, 네임드 락, Redis 락)은 `OrderService.create`를 감싸는 **Facade**를 만든다. 락 획득 → 트랜잭션(재고 차감 + 주문 저장) 커밋 → 락 해제 순서가 되게 한다.
+   - 락이 트랜잭션 바깥을 감싸야 하는 방식(synchronized, Redis 락)은 `OrderService.create`를 감싸는 **Facade**를 만든다. 락 획득 → 트랜잭션(재고 차감 + 주문 저장) 커밋 → 락 해제 순서가 되게 한다.
 2. 동시성 테스트를 추가한다: `server-api/src/test/.../order/concurrency/stageN/<방식>OrderConcurrencyTest` (N = 단계 번호)
    - `concurrency/support`의 `MySqlContainerTestSupport`를 상속하고 `ConcurrencyRunner.run(100, ...)`를 쓴다.
    - 기본값(`no-lock`)이어도 `@TestPropertySource(properties = "kift.order.stock-strategy=...")`로 재고 차감 방식을 항상 명시한다. Facade 테스트도 마찬가지다.
@@ -115,7 +114,7 @@
   - 조건부 UPDATE (`ConditionalUpdateStockReserver`): 주문 5, 남은 재고 0, 성공 5. 3회 동일.
   - `stockVersion` 추가 후에도 0단계(주문 50)와 1단계 ①(주문 39)의 재현은 그대로였다.
 - 낙관적 락 재시도가 "폭주"하지 않은 이유: 커넥션 풀 10개라 동시 진입이 10개 이하이고, 재고가 0이 되면 읽기 단계에서 `OUT_OF_STOCK`으로 끝난다. 재고가 클 때의 재시도 수는 측정하지 않았다 (부하 테스트 단계에서 확인).
-- 3단계(네임드 락)는 2단계와 분리를 유지한다 (데이터 row 락 vs 이름 락, StockReserver vs Facade). 진행 여부는 사용자가 아직 정하지 않았다.
+- 3단계였던 MySQL 네임드 락은 하지 않기로 했다 (사용자 결정). 뒤 단계 번호를 하나씩 당겼고, 다음은 Redis 분산 락이다.
 - 공통 주의: 트랜잭션을 짧게 유지한다 (외부 API 호출 금지). 재고 복구도 원자적 UPDATE로 한다.
 
 ### 이후 단계 공통 고려사항
