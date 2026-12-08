@@ -7,7 +7,7 @@
 | 단계 | 방식 | 상태 | 문서 |
 |---|---|---|---|
 | 0 | 동시성 처리 없음 (문제 재현) | ✅ 완료 | 00-no-lock.md |
-| 1 | synchronized → ReentrantLock | ⬜ | 01-synchronized.md |
+| 1 | synchronized → ReentrantLock | ✅ 완료 | 01-synchronized.md |
 | 2 | DB 락: 비관적 락 → 낙관적 락 → 조건부 UPDATE | ⬜ | 02-db-lock.md |
 | 3 | MySQL 네임드 락 (선택) | ⬜ | 03-named-lock.md |
 | 4 | Redis 분산 락: Lettuce 스핀 락 → Redisson | ⬜ | 04-redis-lock.md |
@@ -43,7 +43,7 @@
 - 단계를 끝내면 README 단계 표의 "문서"와 "결과" 칸을 채운다.
 - 수치는 반드시 실제 테스트 출력에서 가져온다. 추정한 값은 쓰지 않는다.
 
-## 현재 구조 (0단계 기준)
+## 현재 구조 (1단계 기준)
 - `OrderController`: `POST /api/v1/orders`
   - `@AuthenticationPrincipal CustomUserDetails`로 사용자를 받는다.
   - `ApiResponse.ok(orderService.create(...), "주문이 생성되었습니다.")`로 응답한다.
@@ -55,12 +55,15 @@
   - 반환: 재고를 차감한 `EventEntity`
   - 예외: 이벤트가 없으면 `EVENT_NOT_FOUND`, 재고가 부족하면 `OUT_OF_STOCK` (`BusinessException`)
   - 계약: 호출자의 트랜잭션 안에서 실행된다.
-  - 구현체가 둘 이상이 되면 주입이 모호해진다. 1단계에서 `@Primary`, `@Qualifier`, 프로퍼티(`kift.order.stock-strategy`) 중 하나로 선택 방식을 정한다. 테스트에서는 원하는 구현체를 지정할 수 있어야 한다.
+  - 구현체 선택: 프로퍼티 `kift.order.stock-strategy`로 정한다 (1단계에서 결정). 각 구현체에 `@ConditionalOnProperty(name = "kift.order.stock-strategy", havingValue = "...")`를 붙이고, `NoLockStockReserver`만 `matchIfMissing = true`(기본값 `no-lock`). 테스트는 `@TestPropertySource(properties = "kift.order.stock-strategy=...")`로 고른다.
+- Facade (`order/facade/`): 락이 트랜잭션 바깥을 감싸야 하는 방식에 쓴다. `OrderService`를 감싸는 별도 빈이고 `@Transactional`을 붙이지 않는다. 테스트가 직접 주입한다.
+  - `SynchronizedOrderFacade`, `ReentrantLockOrderFacade` (이벤트별 락 맵, `tryLock`, 대기 시간 `kift.order.lock-wait-timeout` 기본 5s, 실패하면 `ORDER_LOCK_TIMEOUT`)
+  - 컨트롤러는 아직 `OrderService`를 바로 호출한다. 운영 경로에 어떤 방식을 쓸지는 정하지 않았다.
 - `EventEntity`
   - `isOpen(now)`, `hasStock(qty)`, `decreaseStock(qty)` (부족하면 `IllegalStateException`)
   - 재고 필드는 `totalStock`과 `remainingStock`이다.
   - 외부 식별자는 `eventId`(UUID 문자열)이고, PK는 `id`(Long)다.
-- `OrderErrorCode`: `EVENT_NOT_FOUND`(404), `EVENT_NOT_OPEN`(409), `OUT_OF_STOCK`(409)
+- `OrderErrorCode`: `EVENT_NOT_FOUND`(404), `EVENT_NOT_OPEN`(409), `OUT_OF_STOCK`(409), `ORDER_LOCK_TIMEOUT`(503, 1단계 추가)
 - 기존 `EventRepository.findForUpdateByEventId`가 이미 `PESSIMISTIC_WRITE`로 정의돼 있다 (이벤트 수정/삭제용). 2단계에서 재사용하거나 참고한다.
 
 ## 테스트 인프라
@@ -88,11 +91,15 @@
 - 문제: 초과 판매 + 갱신 유실. 원인은 읽기→판단→쓰기가 원자적이지 않은 것, dirty checking이 계산한 값을 그대로 덮어쓰는 것, REPEATABLE READ의 스냅샷 읽기다.
 - 참고: 전체 테스트를 한 번 돌렸을 때 결과 XML에 실패 테스트가 없는데도 Gradle이 `:server-api:test FAILED`를 낸 적이 있다. 재실행하니 통과했다. 다시 나오면 `--info` 로그로 원인을 확인한다.
 
-### 1단계 (예정): synchronized → ReentrantLock
-- 먼저 `@Transactional` 메서드 안에 synchronized를 건다. 락이 커밋보다 먼저 풀려서 여전히 실패하는 것을 재현한다 (재현 테스트).
-- 그다음 Facade에서 synchronized로 트랜잭션 전체를 감싸 성공시킨다.
-- ReentrantLock을 이벤트별 `ConcurrentHashMap<eventId, Lock>` + tryLock 타임아웃으로 개선한다.
-- 한계: 서버가 2대 이상이면 무의미하다 (가능하면 포트 2개로 띄워 확인). 이벤트 단위가 아닌 전역 직렬화이고, 처리량이 낮다.
+### 1단계 (완료): synchronized → ReentrantLock
+- 결과 (2회 실행, 문서에는 두 번째 값을 씀):
+  - 트랜잭션 안 synchronized (`SynchronizedStockReserver`): 주문 42 → 46, 차감 5. 재현 성공.
+  - Facade synchronized: 주문 5, 남은 재고 0, 성공 5. 2회 동일.
+  - Facade ReentrantLock: 주문 5, 남은 재고 0, 성공 5. 2회 동일. `ORDER_LOCK_TIMEOUT`은 나오지 않았다.
+  - ReentrantLock 서버 2대: 주문 10, 차감 5. 2회 동일.
+- 다중 서버는 포트 2개로 띄우는 대신, 락 맵이 따로인 Facade 인스턴스 2개를 `new`로 만들어 요청을 짝/홀로 나눠 모사했다 (DB는 공유).
+- 소요 시간은 테스트 실행 순서(워밍업)에 따라 흔들려서 문서에서 방식 비교에 쓰지 않았다. 처리량 비교는 마지막 단계에서 한다.
+- 남은 한계: 락 맵 누수(이벤트별 락을 지우지 않음), 같은 이벤트는 완전 직렬화.
 
 ### 2단계 (예정): DB 락
 - 비관적 락: `SELECT ... FOR UPDATE`로 재고를 조회한다.

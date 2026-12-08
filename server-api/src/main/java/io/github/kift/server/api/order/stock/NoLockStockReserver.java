@@ -5,6 +5,7 @@ import io.github.kift.domain.event.entity.EventEntity;
 import io.github.kift.domain.event.repository.EventRepository;
 import io.github.kift.server.api.order.exception.OrderErrorCode;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Component;
  * 재고보다 많은 주문이 생기고(oversell) 차감도 서로 덮어쓴다(lost update).
  */
 @Component
+@ConditionalOnProperty(name = "kift.order.stock-strategy", havingValue = "no-lock", matchIfMissing = true)
 @RequiredArgsConstructor
 public class NoLockStockReserver implements StockReserver {
 

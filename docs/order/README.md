@@ -5,7 +5,7 @@
 | 단계 | 방식 | 문서 | 결과 |
 |:---:|---|---|---|
 | 0 | 동시성 처리 없음 (문제 재현) | [00-no-lock.md](00-no-lock.md) | ❌ 재고 5개에 주문 50건 |
-| 1 | synchronized / ReentrantLock | — | |
+| 1 | synchronized / ReentrantLock | [01-synchronized.md](01-synchronized.md) | ❌ 트랜잭션 안: 주문 46건<br>✅ Facade: 5건<br>❌ 서버 2대: 10건 |
 | 2 | DB 락 (비관적 락 → 낙관적 락 → 조건부 UPDATE) | — | |
 | 3 | MySQL 네임드 락 | — | |
 | 4 | Redis 분산 락 (Lettuce → Redisson) | — | |
@@ -75,7 +75,7 @@ POST /api/v1/orders
 
 | 파일 | 역할 |
 |---|---|
-| `order/stock/StockReserver` | 재고 선점 전략 인터페이스 |
+| `order/stock/StockReserver` | 재고 선점 전략 인터페이스. 구현체는 `kift.order.stock-strategy`로 하나만 등록한다 (기본값 `no-lock`). |
 | `order/service/OrderService` | 주문 생성 (재고 선점 + 주문 저장) |
 | `event/entity/EventEntity` | `isOpen`, `hasStock`, `decreaseStock` |
 | `test/.../order/concurrency/MySqlContainerTestSupport` | 테스트용 MySQL 컨테이너 |
