@@ -51,7 +51,8 @@ try {
     }
     foreach ($id in @($redisId, $mysqlId)) {
         if ($id -match '^[a-f0-9]{64}$') {
-            $label = & docker inspect --format '{{index .Config.Labels "kift.test"}}' $id 2>$null
+            $info = & docker inspect $id | ConvertFrom-Json
+            $label = $info.Config.Labels.'kift.test'
             if ($LASTEXITCODE -eq 0 -and $label -eq $runId) { & docker stop $id | Out-Null }
         }
     }
