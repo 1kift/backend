@@ -37,6 +37,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     public void registerStompEndpoints(StompEndpointRegistry registry){
         //클라이언트가 WebSocket으로 접속할 주소
         registry.addEndpoint("/ws/chat");
+
+        // 동일 WebSocket 세션의 메시지 수신 처리 순서 보장
+        registry.setPreserveReceiveOrder(true);
     }
 
     // 클라이언트가 보낸 STOMP 프레임의 인증/인가 (CONNECT 토큰 검증, SEND/SUBSCRIBE 목적지 제한)
