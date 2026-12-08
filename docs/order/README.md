@@ -78,5 +78,5 @@ POST /api/v1/orders
 | `order/stock/StockReserver` | 재고 선점 전략 인터페이스. 구현체는 `kift.order.stock-strategy`로 하나만 등록한다 (기본값 `no-lock`). |
 | `order/service/OrderService` | 주문 생성 (재고 선점 + 주문 저장) |
 | `event/entity/EventEntity` | `isOpen`, `hasStock`, `decreaseStock` |
-| `test/.../order/concurrency/MySqlContainerTestSupport` | 테스트용 MySQL 컨테이너 |
-| `test/.../order/concurrency/ConcurrencyRunner` | 동시 요청 실행·집계 |
+| `test/.../order/concurrency/support/MySqlContainerTestSupport` | 테스트용 MySQL 컨테이너 |
+| `test/.../order/concurrency/support/ConcurrencyRunner` | 동시 요청 실행·집계 |

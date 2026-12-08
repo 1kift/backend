@@ -1,4 +1,4 @@
-package io.github.kift.server.api.order.concurrency;
+package io.github.kift.server.api.order.concurrency.support;
 
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;

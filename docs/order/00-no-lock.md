@@ -134,4 +134,4 @@ event.decreaseStock(quantity);                               // ③ 쓰기 (커�
 | 파일 | 역할 |
 |---|---|
 | `order/stock/NoLockStockReserver` | 0단계 구현 |
-| `test/.../order/concurrency/NoLockOrderConcurrencyTest` | 0단계 재현 테스트 |
+| `test/.../order/concurrency/stage0/NoLockOrderConcurrencyTest` | 0단계 재현 테스트 |

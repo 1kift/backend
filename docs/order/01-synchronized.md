@@ -226,6 +226,6 @@ JVM 락은 **그 JVM 안에서만** 보인다.
 | `order/facade/SynchronizedOrderFacade` | ② Facade synchronized |
 | `order/facade/ReentrantLockOrderFacade` | ③ 이벤트별 ReentrantLock + tryLock |
 | `order/exception/OrderErrorCode` | `ORDER_LOCK_TIMEOUT` 추가 |
-| `test/.../order/concurrency/SynchronizedInTxOrderConcurrencyTest` | ① 재현 테스트 |
-| `test/.../order/concurrency/SynchronizedFacadeOrderConcurrencyTest` | ② 테스트 |
-| `test/.../order/concurrency/ReentrantLockOrderConcurrencyTest` | ③ 테스트 + 서버 2대 재현 |
+| `test/.../order/concurrency/stage1/SynchronizedInTxOrderConcurrencyTest` | ① 재현 테스트 |
+| `test/.../order/concurrency/stage1/SynchronizedFacadeOrderConcurrencyTest` | ② 테스트 |
+| `test/.../order/concurrency/stage1/ReentrantLockOrderConcurrencyTest` | ③ 테스트 + 서버 2대 재현 |
