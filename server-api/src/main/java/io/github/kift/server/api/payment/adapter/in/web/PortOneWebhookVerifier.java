@@ -1,4 +1,4 @@
-package io.github.kift.server.api.payment.portone;
+package io.github.kift.server.api.payment.adapter.in.web;
 
 import io.portone.sdk.server.errors.WebhookVerificationException;
 import io.portone.sdk.server.webhook.Webhook;
