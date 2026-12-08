@@ -1,4 +1,4 @@
-package io.github.kift.server.api.order.service;
+package io.github.kift.server.api.orders.service;
 
 import io.github.kift.domain.order.entity.OrderEntity;
 import io.github.kift.domain.order.repository.OrderRepository;

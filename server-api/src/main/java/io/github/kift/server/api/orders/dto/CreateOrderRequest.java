@@ -1,4 +1,4 @@
-package io.github.kift.server.api.order.dto;
+package io.github.kift.server.api.orders.dto;
 
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
