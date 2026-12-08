@@ -1,4 +1,4 @@
-package io.github.kift.server.api.payment.dto;
+package io.github.kift.server.api.payment.adapter.in.web.dto;
 
 import jakarta.validation.constraints.NotBlank;
 

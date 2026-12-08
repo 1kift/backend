@@ -1,7 +1,8 @@
-package io.github.kift.server.api.orders.service;
+package io.github.kift.server.api.orders.application;
 
 import io.github.kift.domain.order.entity.OrderEntity;
 import io.github.kift.domain.order.repository.OrderRepository;
+import io.github.kift.server.api.orders.application.port.in.CreateOrderUseCase;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -11,11 +12,12 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
-public class OrderService {
+public class OrderService implements CreateOrderUseCase {
 
     private final OrderRepository orderRepository;
 
     //시간이 되었을때 버튼을 누르면 실행
+    @Override
     @Transactional
     public String create(Long userId, Long eventId, Long productId) {
         String orderNo = UUID.randomUUID().toString();
