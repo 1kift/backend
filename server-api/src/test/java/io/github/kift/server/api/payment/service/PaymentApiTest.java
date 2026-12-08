@@ -98,6 +98,25 @@ class PaymentApiTest extends ApiTest {
         verify(paymentGateway, never()).refund(any(), any());
     }
 
+    @Test
+    void 주문이_만료된_뒤_결제되면_환불하고_결제는_CANCELLED가_된다() {
+        OrderEntity order = givenOrderExpiringAt(LocalDateTime.now().minusHours(1));
+        payments.save(PaymentEntity.ready("payment-1", order.getId(), USER_ID, 1_000));
+        when(paymentGateway.getPayment("payment-1"))
+                .thenReturn(new GatewayPayment.Paid("tx-1", 1_000, "KRW", storeId, Instant.now()));
+
+        loginRequest()
+                .body("""
+                        {"paymentId": "payment-1"}
+                        """)
+                .when().post("/api/v1/payments/complete")
+                .then().statusCode(200);
+
+        verify(paymentGateway).refund("payment-1", "결제 시간이 지나 자동 환불");
+        assertThat(payments.findByOrderId(order.getId()).orElseThrow().getPaymentStatus()).isEqualTo(PaymentStatus.CANCELLED);
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PENDING);
+    }
+
     private ValidatableResponse prepare(OrderEntity order) {
         return loginRequest()
                 .body("""
