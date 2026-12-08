@@ -1,30 +1,43 @@
 package io.github.kift.server.chat.message.service;
 
-import io.github.kift.server.chat.message.repository.ChatHistoryRepository;
+import io.github.kift.domain.user.entity.UserEntity;
+import io.github.kift.domain.user.entity.UserRole;
+import io.github.kift.server.chat.message.dto.ChatMessage;
 import io.github.kift.server.chat.message.dto.ChatMessageRequest;
-import io.github.kift.server.chat.message.dto.ChatMessageResponse;
+import io.github.kift.server.chat.message.redis.ChatRateLimiter;
+import io.github.kift.server.chat.message.repository.ChatHistoryRepository;
+import io.github.kift.server.chat.moderation.ChatSanctionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class ChatService {
     private final ChatHistoryRepository chatHistoryRepository;
+    private final ChatSanctionService sanctions;
+    private final ChatRateLimiter rateLimiter;
+    private final Clock clock;
 
-    public void sendMessage(String nickname, ChatMessageRequest request) {
-        ChatMessageResponse response = new ChatMessageResponse(
+    public void sendMessage(Long userId, ChatMessageRequest request) {
+        UserEntity user = sanctions.requireEligibleSender(userId);
+        LocalDateTime now = LocalDateTime.now(clock);
+        ChatMessage message = new ChatMessage(
                 UUID.randomUUID().toString(),
-                nickname,
+                userId,
+                user.getNickname(),
+                user.getRole(),
                 request.getContent(),
-                LocalDateTime.now(ZoneId.of("Asia/Seoul"))
+                now
         );
+        if (user.getRole() != UserRole.ADMIN
+                && rateLimiter.check(userId, message.chatId()) == ChatRateLimiter.Decision.BLOCKED) {
+            message = sanctions.handleSpam(message);
+        }
 
-        // Redis List에 채팅 내역 저장
-        chatHistoryRepository.saveAndPublish(response);
-
+        chatHistoryRepository.saveAndPublish(message);
     }
 }

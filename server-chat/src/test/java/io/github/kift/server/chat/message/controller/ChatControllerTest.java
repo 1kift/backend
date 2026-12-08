@@ -17,7 +17,7 @@ import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -31,7 +31,7 @@ class ChatControllerTest {
     void 로그인하지_않은_세션이면_ChatUnauthorizedException_이고_저장하지_않는다() {
         assertThatThrownBy(() -> chatController.sendMessage(request("안녕하세요"), null))
                 .isInstanceOf(ChatUnauthorizedException.class);
-        verify(chatService, never()).sendMessage(anyString(), any());
+        verify(chatService, never()).sendMessage(anyLong(), any());
     }
 
     @Test
@@ -43,23 +43,23 @@ class ChatControllerTest {
     }
 
     @Test
-    void 로그인한_사용자면_토큰의_닉네임으로_보낸다() {
+    void 로그인한_사용자면_인증된_회원_PK를_전달한다() {
         ChatMessageRequest request = request("안녕하세요");
 
         chatController.sendMessage(request, user(Instant.now().plusSeconds(60)));
 
-        verify(chatService).sendMessage("길동", request);
+        verify(chatService).sendMessage(17L, request);
     }
 
     @Test
     void 접속_중에_토큰이_만료됐으면_ChatTokenExpiredException_이고_저장하지_않는다() {
         assertThatThrownBy(() -> chatController.sendMessage(request("안녕하세요"), user(Instant.now().minusSeconds(1))))
                 .isInstanceOf(ChatTokenExpiredException.class);
-        verify(chatService, never()).sendMessage(anyString(), any());
+        verify(chatService, never()).sendMessage(anyLong(), any());
     }
 
     private static ChatUser user(Instant expiresAt) {
-        return new ChatUser("user@kift.io", "길동", expiresAt);
+        return new ChatUser(17L, "user@kift.io", expiresAt);
     }
 
     private static ChatMessageRequest request(String content) {

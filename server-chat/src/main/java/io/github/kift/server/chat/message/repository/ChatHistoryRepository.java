@@ -1,25 +1,31 @@
 package io.github.kift.server.chat.message.repository;
 
-import io.github.kift.server.chat.exception.ChatStorageException;
-import org.springframework.dao.DataAccessException;
-import org.springframework.data.redis.listener.ChannelTopic;
-import tools.jackson.core.JacksonException;
+import io.github.kift.server.chat.message.dto.ChatMessage;
 import io.github.kift.server.chat.message.dto.ChatMessageResponse;
+import io.github.kift.server.chat.message.dto.ChatVisibilityEvent;
+import io.github.kift.server.chat.exception.ChatPublishException;
+import io.github.kift.server.chat.exception.ChatStorageException;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.stereotype.Repository;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
-import io.github.kift.server.chat.exception.ChatPublishException;
 
+import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 @Repository
 public class ChatHistoryRepository {
 
     private static final String HISTORY_KEY = "chat:history:global";
-
-
+    private static final String HIDDEN_KEY_PREFIX = "chat:hidden:";
+    private static final Duration HIDDEN_TTL = Duration.ofHours(24);
 
     private final StringRedisTemplate redisTemplate;
     private final JsonMapper jsonMapper;
@@ -49,7 +55,7 @@ public class ChatHistoryRepository {
                     redis.call('RPUSH', KEYS[1], ARGV[1])
                     redis.call('LTRIM', KEYS[1], -tonumber(ARGV[2]), -1)
                     
-                    local result = redis.pcall('PUBLISH', ARGV[3], ARGV[1])
+                    local result = redis.pcall('PUBLISH', ARGV[3], ARGV[4])
                     
                     if type(result) == 'table' and result.err then
                         return -1
@@ -58,19 +64,35 @@ public class ChatHistoryRepository {
                     return result
                     """, Long.class);
 
-    public void saveAndPublish(ChatMessageResponse response) {
+    private static final DefaultRedisScript<Long> HIDE_AND_PUBLISH_SCRIPT = new DefaultRedisScript<>("""
+            local messages = redis.call('LRANGE', KEYS[1], -tonumber(ARGV[1]), -1)
+            for _, json in ipairs(messages) do
+                local ok, message = pcall(cjson.decode, json)
+                if ok and type(message) == 'table' and message.chatId == ARGV[2] then
+                    redis.call('SET', KEYS[2], '1', 'EX', ARGV[5])
+                    local result = redis.pcall('PUBLISH', ARGV[3], ARGV[4])
+                    if type(result) == 'table' and result.err then return -1 end
+                    return result
+                end
+            end
+            return -2
+            """, Long.class);
+
+    public void saveAndPublish(ChatMessage message) {
 
         Long subscriberCount;
 
         try {
-            String message = jsonMapper.writeValueAsString(response);
+            String storedMessage = jsonMapper.writeValueAsString(message);
+            String publicMessage = jsonMapper.writeValueAsString(message.toResponse());
 
             subscriberCount = redisTemplate.execute(
                     SAVE_AND_PUBLISH_SCRIPT,
                     List.of(HISTORY_KEY),
-                    message,
+                    storedMessage,
                     String.valueOf(maxSize),
-                    chatChannelTopic.getTopic()
+                    chatChannelTopic.getTopic(),
+                    publicMessage
             );
 
         } catch (JacksonException | DataAccessException e) {
@@ -98,16 +120,52 @@ public class ChatHistoryRepository {
         }
     }
 
+    public Optional<ChatMessage> findStoredMessage(String chatId) {
+        return readStoredMessages(maxSize)
+                .filter(message -> chatId.equals(message.chatId()))
+                .findFirst();
+    }
+
+    public boolean hideAndPublish(ChatVisibilityEvent event) {
+        Long subscribers;
+        try {
+            subscribers = redisTemplate.execute(HIDE_AND_PUBLISH_SCRIPT,
+                    List.of(HISTORY_KEY, HIDDEN_KEY_PREFIX + event.chatId()),
+                    String.valueOf(maxSize), event.chatId(), chatChannelTopic.getTopic(),
+                    jsonMapper.writeValueAsString(event), String.valueOf(HIDDEN_TTL.toSeconds()));
+        } catch (JacksonException | DataAccessException e) {
+            throw new ChatStorageException("채팅 숨김 결과를 확인할 수 없습니다.", e);
+        }
+        if (Long.valueOf(-2).equals(subscribers)) {
+            return false;
+        }
+        if (subscribers == null || subscribers <= 0) {
+            throw new ChatPublishException("채팅 숨김 방송 결과를 확인할 수 없습니다.");
+        }
+        return true;
+    }
+
     public List<ChatMessageResponse> findRecent(int fetchSize) {
+        var messages = readStoredMessages(fetchSize).toList();
 
-        List<String> messages = redisTemplate.opsForList()
-                .range(HISTORY_KEY, -fetchSize, -1);
-
-        return messages.stream()
-                .map(message -> jsonMapper.readValue(
-                        message, ChatMessageResponse.class))
+        if (messages.isEmpty()) {
+            return List.of();
+        }
+        var hidden = redisTemplate.opsForValue().multiGet(messages.stream()
+                .map(message -> HIDDEN_KEY_PREFIX + message.chatId()).toList());
+        if (hidden == null) {
+            throw new ChatStorageException("숨긴 채팅을 확인할 수 없습니다.", null);
+        }
+        return IntStream.range(0, messages.size())
+                .filter(index -> hidden.get(index) == null)
+                .mapToObj(index -> messages.get(index).toResponse())
                 .toList();
     }
 
+    private Stream<ChatMessage> readStoredMessages(int fetchSize) {
+        return redisTemplate.opsForList().range(HISTORY_KEY, -Math.min(fetchSize, maxSize), -1)
+                .stream()
+                .map(json -> jsonMapper.readValue(json, ChatMessage.class));
+    }
 
 }
