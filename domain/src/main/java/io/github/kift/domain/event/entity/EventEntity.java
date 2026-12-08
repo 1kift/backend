@@ -44,6 +44,14 @@ public class EventEntity extends BaseEntity {
     @Column(columnDefinition = "VARCHAR(20)", nullable = false)
     private EventStatus status;
 
+    /**
+     * 재고 낙관적 락(OptimisticLockStockReserver) 전용 버전.
+     * JPA @Version이 아니다. @Version을 붙이면 모든 dirty checking UPDATE에 버전 검사가 들어가서
+     * 다른 재고 선점 방식(0·1단계 재현 등)의 동작까지 바뀌기 때문에, 버전 검사 UPDATE 쿼리로만 다룬다.
+     */
+    @Column(nullable = false)
+    private long stockVersion;
+
     public static EventEntity create(Long productId, int price, int stock,
                                      LocalDateTime openAt, LocalDateTime closeAt) {
         EventEntity event = new EventEntity();

@@ -8,8 +8,8 @@
 |---|---|---|---|
 | 0 | 동시성 처리 없음 (문제 재현) | ✅ 완료 | 00-no-lock.md |
 | 1 | synchronized → ReentrantLock | ✅ 완료 | 01-synchronized.md |
-| 2 | DB 락: 비관적 락 → 낙관적 락 → 조건부 UPDATE | ⬜ | 02-db-lock.md |
-| 3 | MySQL 네임드 락 (선택) | ⬜ | 03-named-lock.md |
+| 2 | DB 락: 비관적 락 → 낙관적 락 → 조건부 UPDATE | ✅ 완료 | 02-db-lock.md |
+| 3 | MySQL 네임드 락 (선택, 진행 여부 미정) | ⬜ | 03-named-lock.md |
 | 4 | Redis 분산 락: Lettuce 스핀 락 → Redisson | ⬜ | 04-redis-lock.md |
 | 5 | Redis 원자 연산: DECR → Lua 스크립트 | ⬜ | 05-redis-atomic.md |
 | 6 | 재고 row 분할 + SKIP LOCKED, 대기열 (심화) | ⬜ | 06-*.md |
@@ -44,7 +44,7 @@
 - 단계를 끝내면 README 단계 표의 "문서"와 "결과" 칸을 채운다.
 - 수치는 반드시 실제 테스트 출력에서 가져온다. 추정한 값은 쓰지 않는다.
 
-## 현재 구조 (1단계 기준)
+## 현재 구조 (2단계 기준)
 - `OrderController`: `POST /api/v1/orders`
   - `@AuthenticationPrincipal CustomUserDetails`로 사용자를 받는다.
   - `ApiResponse.ok(orderService.create(...), "주문이 생성되었습니다.")`로 응답한다.
@@ -59,13 +59,18 @@
   - 구현체 선택: 프로퍼티 `kift.order.stock-strategy`로 정한다 (1단계에서 결정). 각 구현체에 `@ConditionalOnProperty(name = "kift.order.stock-strategy", havingValue = "...")`를 붙이고, `NoLockStockReserver`만 `matchIfMissing = true`(기본값 `no-lock`). 테스트는 `@TestPropertySource(properties = "kift.order.stock-strategy=...")`로 고른다.
 - Facade (`order/facade/`): 락이 트랜잭션 바깥을 감싸야 하는 방식에 쓴다. `OrderService`를 감싸는 별도 빈이고 `@Transactional`을 붙이지 않는다. 테스트가 직접 주입한다.
   - `SynchronizedOrderFacade`, `ReentrantLockOrderFacade` (이벤트별 락 맵, `tryLock`, 대기 시간 `kift.order.lock-wait-timeout` 기본 5s, 실패하면 `ORDER_LOCK_TIMEOUT`)
+  - `OptimisticRetryOrderFacade` (2단계): `StockVersionConflictException`이면 새 트랜잭션으로 재시도. `kift.order.optimistic-max-attempts` 기본 50, `kift.order.optimistic-retry-backoff` 기본 10ms, 다 쓰면 `ORDER_RETRY_EXHAUSTED`. 관찰용 재시도 카운터(`retryCount()`, `resetRetryCount()`)가 있다.
+- `stock-strategy` 값: `no-lock`(기본), `synchronized`, `pessimistic`, `optimistic`, `conditional-update`
   - 컨트롤러는 아직 `OrderService`를 바로 호출한다. 운영 경로에 어떤 방식을 쓸지는 정하지 않았다.
 - `EventEntity`
   - `isOpen(now)`, `hasStock(qty)`, `decreaseStock(qty)` (부족하면 `IllegalStateException`)
   - 재고 필드는 `totalStock`과 `remainingStock`이다.
+  - `stockVersion`(2단계): 낙관적 락 전용 일반 컬럼. **JPA `@Version`이 아니다.** `@Version`을 쓰면 dirty checking에 버전 검사가 들어가 0·1단계 재현이 깨지므로 쓰지 않기로 했다 (사용자 결정).
   - 외부 식별자는 `eventId`(UUID 문자열)이고, PK는 `id`(Long)다.
-- `OrderErrorCode`: `EVENT_NOT_FOUND`(404), `EVENT_NOT_OPEN`(409), `OUT_OF_STOCK`(409), `ORDER_LOCK_TIMEOUT`(503, 1단계 추가)
-- 기존 `EventRepository.findForUpdateByEventId`가 이미 `PESSIMISTIC_WRITE`로 정의돼 있다 (이벤트 수정/삭제용). 2단계에서 재사용하거나 참고한다.
+- `OrderErrorCode`: `EVENT_NOT_FOUND`(404), `EVENT_NOT_OPEN`(409), `OUT_OF_STOCK`(409), `ORDER_LOCK_TIMEOUT`(503, 1단계 추가), `ORDER_RETRY_EXHAUSTED`(503, 2단계 추가)
+- `EventRepository`
+  - `findForUpdateByEventId`: `PESSIMISTIC_WRITE`. 이벤트 수정/삭제와 2단계 비관적 락이 같이 쓴다.
+  - `updateStockIfVersionMatches(id, version, newStock)`, `decreaseStockIfAvailable(eventId, qty)`: 2단계. `@Modifying(clearAutomatically = true)` 벌크 UPDATE라 감사 필드가 갱신되지 않는다.
 
 ## 테스트 인프라
 - 공통 헬퍼는 `order/concurrency/support/`에, 단계별 테스트는 `order/concurrency/stageN/`에 둔다.
@@ -103,13 +108,14 @@
 - 소요 시간은 테스트 실행 순서(워밍업)에 따라 흔들려서 문서에서 방식 비교에 쓰지 않았다. 처리량 비교는 마지막 단계에서 한다.
 - 남은 한계: 락 맵 누수(이벤트별 락을 지우지 않음), 같은 이벤트는 완전 직렬화.
 
-### 2단계 (예정): DB 락
-- 비관적 락: `SELECT ... FOR UPDATE`로 재고를 조회한다.
-- 낙관적 락: `EventEntity`에 `@Version`을 추가하고 재시도한다. 충돌이 몰리는 선착순에서는 재시도가 폭주하는 것을 관찰한다.
-- 조건부 UPDATE: `UPDATE ... SET remaining_stock = remaining_stock - :qty WHERE event_id = :id AND remaining_stock >= :qty`
-  - `@Modifying(clearAutomatically = true)`를 쓴다.
-  - 반환값이 0이면 `OUT_OF_STOCK`이다.
-  - 차감 후 가격과 PK가 필요하므로 이벤트 조회 순서에 주의한다.
+### 2단계 (완료): DB 락
+- 결과 (stage2만 2회 + 전체 테스트 1회, 문서에는 두 번째 값을 씀):
+  - 비관적 락 (`PessimisticLockStockReserver`): 주문 5, 남은 재고 0, 성공 5. 3회 동일.
+  - 낙관적 락 (`OptimisticLockStockReserver` + `OptimisticRetryOrderFacade`): 주문 5, 남은 재고 0, 성공 5. 3회 동일. 재시도 21 → 21 → 45. `ORDER_RETRY_EXHAUSTED`는 나오지 않았다.
+  - 조건부 UPDATE (`ConditionalUpdateStockReserver`): 주문 5, 남은 재고 0, 성공 5. 3회 동일.
+  - `stockVersion` 추가 후에도 0단계(주문 50)와 1단계 ①(주문 39)의 재현은 그대로였다.
+- 낙관적 락 재시도가 "폭주"하지 않은 이유: 커넥션 풀 10개라 동시 진입이 10개 이하이고, 재고가 0이 되면 읽기 단계에서 `OUT_OF_STOCK`으로 끝난다. 재고가 클 때의 재시도 수는 측정하지 않았다 (부하 테스트 단계에서 확인).
+- 3단계(네임드 락)는 2단계와 분리를 유지한다 (데이터 row 락 vs 이름 락, StockReserver vs Facade). 진행 여부는 사용자가 아직 정하지 않았다.
 - 공통 주의: 트랜잭션을 짧게 유지한다 (외부 API 호출 금지). 재고 복구도 원자적 UPDATE로 한다.
 
 ### 이후 단계 공통 고려사항

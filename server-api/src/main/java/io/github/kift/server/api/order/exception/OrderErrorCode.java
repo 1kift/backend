@@ -8,7 +8,8 @@ public enum OrderErrorCode implements ErrorCode {
     EVENT_NOT_FOUND(HttpStatus.NOT_FOUND, "이벤트를 찾을 수 없습니다."),
     EVENT_NOT_OPEN(HttpStatus.CONFLICT, "지금은 구매할 수 없는 이벤트입니다."),
     OUT_OF_STOCK(HttpStatus.CONFLICT, "재고가 모두 소진되었습니다."),
-    ORDER_LOCK_TIMEOUT(HttpStatus.SERVICE_UNAVAILABLE, "주문 요청이 많아 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+    ORDER_LOCK_TIMEOUT(HttpStatus.SERVICE_UNAVAILABLE, "주문 요청이 많아 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."),
+    ORDER_RETRY_EXHAUSTED(HttpStatus.SERVICE_UNAVAILABLE, "주문 요청이 많아 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.");
 
     private final HttpStatus status;
     private final String message;

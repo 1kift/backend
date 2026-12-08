@@ -6,7 +6,7 @@
 |:---:|---|---|---|
 | 0 | 동시성 처리 없음 (문제 재현) | [00-no-lock.md](00-no-lock.md) | ❌ 재고 5개에 주문 50건 |
 | 1 | synchronized / ReentrantLock | [01-synchronized.md](01-synchronized.md) | ❌ 트랜잭션 안: 주문 46건<br>✅ Facade: 5건<br>❌ 서버 2대: 10건 |
-| 2 | DB 락 (비관적 락 → 낙관적 락 → 조건부 UPDATE) | — | |
+| 2 | DB 락 (비관적 락 → 낙관적 락 → 조건부 UPDATE) | [02-db-lock.md](02-db-lock.md) | ✅ 세 방식 모두 5건<br>(낙관적 락 재시도 21회) |
 | 3 | MySQL 네임드 락 | — | |
 | 4 | Redis 분산 락 (Lettuce → Redisson) | — | |
 | 5 | Redis 원자 연산 (DECR → Lua) | — | |
