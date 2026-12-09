@@ -61,19 +61,18 @@ public class PaymentService implements PaymentUseCase {
         UserEntity buyer = userRepository.findByIdAndDeletedFalse(order.getUserId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,"구매자 정보를 찾을 수 없습니다."));
 
-        // findByOrderId를 했을떄 있으면 예외를 던지고
-        PaymentEntity payment = paymentRepository.findByOrderId(order.getId())
-                .orElseGet(() -> {
-                    String paymentId = UUID.randomUUID().toString();
-                    PaymentEntity ready = PaymentEntity.ready(
-                            paymentId, order.getId(), userId, order.getTotalPrice()
-                    );
-                    return paymentRepository.save(ready);
+        // 결제창에서 취소하고 다시 누른 경우: 이전 결제를 FAILED로 바꾸고 새 결제를 만든다.
+        // "취소했다"는 건 브라우저 말이라서, 포트원에 물어보고 정말 결제가 안 된 것만 바꾼다.
+        paymentRepository.findByOrderIdAndPaymentStatus(order.getId(), PaymentStatus.READY)
+                .ifPresent(previous -> {
+                    if (paymentGateway.getPayment(previous.getPaymentId()) instanceof GatewayPayment.Paid) {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT, "이전 결제가 완료되어 확인 중입니다.");
+                    }
+                    previous.markFailed("결제창에서 취소하고 다시 결제");
                 });
 
-        if (payment.getPaymentStatus() != PaymentStatus.READY) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,"이미 완료되었거나 실패한 결제입니다.");
-        }
+        PaymentEntity payment = paymentRepository.save(PaymentEntity.ready(
+                UUID.randomUUID().toString(), order.getId(), userId, order.getTotalPrice()));
 
         return new PreparedPayment(
                 payment.getPaymentId(),
@@ -125,7 +124,8 @@ public class PaymentService implements PaymentUseCase {
      * 돈을 받았으면 쿠폰을 주거나(PAID) 환불한다(CANCELLED). 돈만 받고 둘 다 안 하는 경우는 없어야 한다.
      */
     private void sync(PaymentEntity payment) {
-        if (payment.getPaymentStatus() != PaymentStatus.READY) return;   // 이미 끝난 결제
+        PaymentStatus status = payment.getPaymentStatus();
+        if (status != PaymentStatus.READY && status != PaymentStatus.FAILED) return;   // 이미 끝난 결제
 
         GatewayPayment actual = paymentGateway.getPayment(payment.getPaymentId());
 
@@ -135,6 +135,12 @@ public class PaymentService implements PaymentUseCase {
             return;
         }
         if (!(actual instanceof GatewayPayment.Paid paid)) return;   // 아직 결제 전
+
+        // 버린 결제가 결제됐다 (결제창을 두 개 열었거나 결제하기를 두 번 눌렀다). 쿠폰은 새 결제로 주므로 환불한다.
+        if (status == PaymentStatus.FAILED) {
+            refund(payment, paid, "다시 결제해서 버린 결제라 자동 환불");
+            return;
+        }
 
         if (paid.amount() != payment.getAmount()
                 || !"KRW".equals(paid.currency())

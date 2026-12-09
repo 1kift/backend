@@ -87,4 +87,10 @@ public class PaymentEntity extends BaseEntity {
         this.transactionId = transactionId;
         this.errorMessage = reason;
     }
+
+    // 포트원에 결제가 없는 것을 확인한 뒤에만 부른다 (PaymentService.prepare).
+    public void markFailed(String reason) {
+        this.paymentStatus = PaymentStatus.FAILED;
+        this.errorMessage = reason;
+    }
 }

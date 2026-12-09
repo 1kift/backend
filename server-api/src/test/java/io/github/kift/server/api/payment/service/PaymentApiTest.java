@@ -25,6 +25,7 @@ import java.time.LocalDateTime;
 import java.util.Base64;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.hamcrest.Matchers.equalTo;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -43,8 +44,9 @@ class PaymentApiTest extends ApiTest {
     @Value("${portone.webhook-secret}") String webhookSecret;
 
     @Test
-    void 같은_주문으로_결제를_두_번_준비하면_한_번만_저장하고_같은_결제번호를_반환한다() {
+    void 결제창에서_취소하고_다시_결제하면_이전_결제는_FAILED가_되고_새_결제를_만든다() {
         OrderEntity order = givenOrderExpiringAt(LocalDateTime.now().plusHours(1));
+        when(paymentGateway.getPayment(any())).thenReturn(new GatewayPayment.NotPaid());
 
         String first = prepare(order).statusCode(200)
                 .body("data.totalAmount", equalTo(1_000))
@@ -52,13 +54,11 @@ class PaymentApiTest extends ApiTest {
         String second = prepare(order).statusCode(200)
                 .extract().path("data.paymentId");
 
-        assertThat(first).isNotBlank().isEqualTo(second);
-        assertThat(payments.findAll()).singleElement().satisfies(saved -> {
-            assertThat(saved.getOrderId()).isEqualTo(order.getId());
-            assertThat(saved.getUserId()).isEqualTo(USER_ID);
-            assertThat(saved.getPaymentStatus()).isEqualTo(PaymentStatus.READY);
-            assertThat(saved.getAmount()).isEqualTo(1_000);
-        });
+        assertThat(payments.findAll())
+                .extracting(PaymentEntity::getPaymentId, PaymentEntity::getPaymentStatus)
+                .containsExactlyInAnyOrder(
+                        tuple(first, PaymentStatus.FAILED),
+                        tuple(second, PaymentStatus.READY));
     }
 
     @Test
