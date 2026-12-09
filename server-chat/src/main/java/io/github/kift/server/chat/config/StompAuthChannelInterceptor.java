@@ -1,11 +1,14 @@
 package io.github.kift.server.chat.config;
 
 import io.github.kift.common.jwt.JWTUtil;
+import io.github.kift.domain.user.repository.UserRepository;
+import io.github.kift.server.chat.message.dto.ChatVisibilityEvent;
 import io.github.kift.server.chat.security.ChatUser;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessageDeliveryException;
@@ -21,9 +24,9 @@ import org.springframework.stereotype.Component;
  * <pre>
  * CONNECT   : Authorization: Bearer 토큰이 있으면 검증해서 사용자(ChatUser)를 세션에 묶는다.
  *             토큰이 없으면 익명(읽기 전용)으로 접속한다. 토큰이 잘못됐으면 접속을 거부한다.
- * SEND      : /app/** 만 허용한다. /topic 으로 직접 보내면 컨트롤러를 건너뛰고 방송되므로 막는다.
+ * SEND      : /app/chat/send 만 허용한다.
  *             로그인 여부와 토큰 만료는 ChatController 에서 확인한다 (연결을 끊지 않고 에러 메시지로 알려주기 위해).
- * SUBSCRIBE : /topic/**, /user/** 만 허용한다. (/queue 를 직접 구독하면 남의 개인 메시지를 볼 수 있다)
+ * SUBSCRIBE : 공개 채팅과 자신의 세션 오류만 구독할 수 있다.
  * </pre>
  *
  * 여기서 예외를 던지면 클라이언트에 STOMP ERROR 프레임이 가고 연결이 끊긴다.
@@ -37,6 +40,7 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
     private static final String AUTHORIZATION = "Authorization";
 
     private final JWTUtil jwtUtil;
+    private final UserRepository userRepository;
 
     @Override
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
@@ -47,9 +51,9 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
         }
 
         switch (accessor.getCommand()) {
-            case CONNECT -> authenticate(accessor);
-            case SEND -> requireDestinationPrefix(accessor, "/app/");
-            case SUBSCRIBE -> requireDestinationPrefix(accessor, "/topic/", "/user/");
+            case CONNECT, STOMP -> authenticate(accessor);
+            case SEND -> requireDestination(accessor, "/app/chat/send");
+            case SUBSCRIBE -> requireDestination(accessor, "/topic/chat", ChatVisibilityEvent.DESTINATION, "/user/queue/errors");
             default -> {
             }
         }
@@ -80,25 +84,30 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
                 throw new JwtException("토큰에 exp 가 없습니다.");
             }
 
-            accessor.setUser(new ChatUser(claims.getSubject(), nickname, claims.getExpiration().toInstant()));
+            String email = claims.getSubject();
+            Long userId = userRepository.findByEmailAndDeletedFalse(email)
+                    .orElseThrow(() -> new JwtException("활성 회원이 아닙니다."))
+                    .getId();
+            accessor.setUser(new ChatUser(userId, email, claims.getExpiration().toInstant()));
 
         } catch (JwtException | IllegalArgumentException e) {
-            log.debug("STOMP CONNECT 토큰 검증 실패: {}", e.getMessage());
+            log.debug("STOMP CONNECT 토큰 검증 실패: {}", e.getClass().getSimpleName());
             throw new MessageDeliveryException("유효하지 않거나 만료된 토큰입니다.");
+        } catch (DataAccessException e) {
+            log.warn("STOMP CONNECT 회원 조회 실패: {}", e.getClass().getSimpleName());
+            throw new MessageDeliveryException("회원 인증을 확인할 수 없습니다.");
         }
     }
 
-    private void requireDestinationPrefix(StompHeaderAccessor accessor, String... allowedPrefixes) {
+    private void requireDestination(StompHeaderAccessor accessor, String... allowedDestinations) {
         String destination = accessor.getDestination();
 
-        if (destination != null) {
-            for (String prefix : allowedPrefixes) {
-                if (destination.startsWith(prefix)) {
-                    return;
-                }
+        for (String allowed : allowedDestinations) {
+            if (allowed.equals(destination)) {
+                return;
             }
         }
 
-        throw new MessageDeliveryException("허용되지 않은 목적지입니다: " + destination);
+        throw new MessageDeliveryException("허용되지 않은 목적지입니다.");
     }
 }
