@@ -182,7 +182,7 @@ class PaymentApiTest extends ApiTest {
 
     private OrderEntity givenOrderExpiringAt(LocalDateTime expiresAt) {
         return orders.save(OrderEntity.pending(
-                "order-1", USER_ID, 20L, 30L, 1, 1_000, expiresAt
+                USER_ID, 20L, 1, 1_000, expiresAt
         ));
     }
 }
