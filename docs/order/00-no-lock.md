@@ -42,6 +42,14 @@ event.decreaseStock(quantity);                               // ③ 쓰기 (커�
 
 <br>
 
+### 설정: 필요한 프로퍼티와 생기는 빈
+
+| 방식 | 필요한 프로퍼티 | 생기는 빈 | 호출하는 빈 |
+|---|---|---|---|
+| 동시성 처리 없음 | 없음 (`kift.order.stock-strategy` 기본값 `no-lock`) | `NoLockStockReserver` | `OrderService` |
+
+<br>
+
 ## 3. 결과
 
 [공통 테스트 조건](README.md#3-테스트-방법)으로 실행한 결과다. 재고 5개 이벤트에 100명이 동시에 요청했다.

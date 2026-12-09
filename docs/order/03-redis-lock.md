@@ -88,7 +88,20 @@ try {
 
 <br>
 
-### 설정: Redis 락은 켤 때만
+### 설정: 필요한 프로퍼티와 생기는 빈
+
+| 방식 | 필요한 프로퍼티 | 생기는 빈 | 호출하는 빈 |
+|---|---|---|---|
+| ① Lettuce 스핀 락 | `kift.order.redis-lock.enabled=true` | `LettuceSpinLockOrderFacade`, `NoLockStockReserver` | `LettuceSpinLockOrderFacade` |
+| ② Redisson | `kift.order.redis-lock.enabled=true` | `RedissonClient`(`RedissonConfig`), `RedissonLockOrderFacade`, `NoLockStockReserver` | `RedissonLockOrderFacade` |
+
+- 공통: `kift.order.stock-strategy`는 기본값 `no-lock` 그대로 둔다. Redis 주소는 `spring.data.redis.host/port`.
+- 조정용: `kift.order.lock-wait-timeout`(기본 `5s`, ①②), `kift.order.lock-lease-time`(기본 `5s`, ①), `kift.order.lock-spin-interval`(기본 `20ms`, ①)
+- 플래그 하나로 Lettuce Facade, Redisson Facade, `RedissonClient`가 **함께** 생긴다.
+
+<br>
+
+### 설정을 이렇게 나눈 이유
 
 | 결정 | 이유 |
 |---|---|

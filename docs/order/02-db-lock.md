@@ -99,15 +99,17 @@ if (updated == 0) throw OUT_OF_STOCK;
 
 <br>
 
-### 구현체 선택: `kift.order.stock-strategy`
+### 설정: 필요한 프로퍼티와 생기는 빈
 
-| 값 | 구현체 |
-|---|---|
-| `no-lock` (기본값) | `NoLockStockReserver` |
-| `synchronized` | `SynchronizedStockReserver` |
-| `pessimistic` | `PessimisticLockStockReserver` |
-| `optimistic` | `OptimisticLockStockReserver` (+ `OptimisticRetryOrderFacade`로 호출) |
-| `conditional-update` | `ConditionalUpdateStockReserver` |
+| 방식 | 필요한 프로퍼티 | 생기는 빈 | 호출하는 빈 |
+|---|---|---|---|
+| ① 비관적 락 | `kift.order.stock-strategy=pessimistic` | `PessimisticLockStockReserver` | `OrderService` |
+| ② 낙관적 락 | `kift.order.stock-strategy=optimistic` | `OptimisticLockStockReserver` | `OptimisticRetryOrderFacade` |
+| ③ 조건부 UPDATE | `kift.order.stock-strategy=conditional-update` | `ConditionalUpdateStockReserver` | `OrderService` |
+
+- 조정용: `kift.order.optimistic-max-attempts`(기본 `50`), `kift.order.optimistic-retry-backoff`(기본 `10ms`) (②)
+- `OptimisticRetryOrderFacade`는 조건 없이 **항상** 빈으로 생긴다. ②는 반드시 이 Facade로 호출해야 충돌 시 재시도한다.
+- `stock-strategy`는 값 하나만 고를 수 있다. 값마다 `StockReserver` 구현체가 하나만 빈으로 등록된다.
 
 <br>
 
