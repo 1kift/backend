@@ -3,6 +3,7 @@ package io.github.kift.server.api.order.facade;
 import io.github.kift.common.web.exception.BusinessException;
 import io.github.kift.server.api.order.dto.OrderCreateResponse;
 import io.github.kift.server.api.order.exception.OrderErrorCode;
+import io.github.kift.server.api.order.service.OrderCreator;
 import io.github.kift.server.api.order.service.OrderService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -25,7 +26,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * 또 락 맵은 이벤트 수만큼 커지고 지워지지 않는다 (안전하게 지우려면 참조 카운트 등이 필요하다).
  */
 @Component
-public class ReentrantLockOrderFacade {
+public class ReentrantLockOrderFacade implements OrderCreator {
 
     private final OrderService orderService;
     private final Duration waitTimeout;
@@ -39,6 +40,7 @@ public class ReentrantLockOrderFacade {
         this.waitTimeout = waitTimeout;
     }
 
+    @Override
     public OrderCreateResponse create(Long userId, String eventId) {
         ReentrantLock lock = locks.computeIfAbsent(eventId, k -> new ReentrantLock());
 

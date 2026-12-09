@@ -1,6 +1,7 @@
 package io.github.kift.server.api.order.facade;
 
 import io.github.kift.server.api.order.dto.OrderCreateResponse;
+import io.github.kift.server.api.order.service.OrderCreator;
 import io.github.kift.server.api.order.service.OrderService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -16,10 +17,11 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @RequiredArgsConstructor
-public class SynchronizedOrderFacade {
+public class SynchronizedOrderFacade implements OrderCreator {
 
     private final OrderService orderService;
 
+    @Override
     public synchronized OrderCreateResponse create(Long userId, String eventId) {
         return orderService.create(userId, eventId);
     }

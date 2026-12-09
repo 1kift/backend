@@ -4,7 +4,7 @@ import io.github.kift.common.web.response.ApiResponse;
 import io.github.kift.server.api.auth.userdetails.CustomUserDetails;
 import io.github.kift.server.api.order.dto.OrderCreateRequest;
 import io.github.kift.server.api.order.dto.OrderCreateResponse;
-import io.github.kift.server.api.order.service.OrderService;
+import io.github.kift.server.api.order.service.OrderCreator;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class OrderController {
 
-    private final OrderService orderService;
+    private final OrderCreator orderCreator;
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
@@ -25,6 +25,6 @@ public class OrderController {
             @AuthenticationPrincipal CustomUserDetails principal
     ) {
         Long userId = principal.getUser().getId();
-        return ApiResponse.ok(orderService.create(userId, request.eventId()), "주문이 생성되었습니다.");
+        return ApiResponse.ok(orderCreator.create(userId, request.eventId()), "주문이 생성되었습니다.");
     }
 }

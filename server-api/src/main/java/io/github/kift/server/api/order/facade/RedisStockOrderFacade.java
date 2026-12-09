@@ -2,6 +2,7 @@ package io.github.kift.server.api.order.facade;
 
 import io.github.kift.server.api.order.dto.OrderCreateResponse;
 import io.github.kift.server.api.order.redis.RedisStockService;
+import io.github.kift.server.api.order.service.OrderCreator;
 import io.github.kift.server.api.order.service.OrderService;
 
 import java.util.concurrent.atomic.AtomicLong;
@@ -22,7 +23,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * <p>한계: Redis 차감 뒤 DB 커밋 전에 서버가 죽으면 보상이 실행되지 않아 Redis 재고가 줄어든 채 남는다.
  * 초과 판매가 아니라 덜 파는 쪽이지만, Redis와 DB 재고를 맞추는 대사 작업이 필요하다.
  */
-public abstract class RedisStockOrderFacade {
+public abstract class RedisStockOrderFacade implements OrderCreator {
 
     protected final OrderService orderService;
     protected final RedisStockService stockService;
@@ -35,6 +36,7 @@ public abstract class RedisStockOrderFacade {
         this.stockService = stockService;
     }
 
+    @Override
     public OrderCreateResponse create(Long userId, String eventId) {
         int quantity = OrderService.ORDER_QUANTITY;
 

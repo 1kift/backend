@@ -47,6 +47,9 @@
 | `OrderController` | `OrderService` 대신 `OrderCreator`를 주입받는다. |
 
 > 📌 기존 동시성 테스트는 Facade를 직접 주입하므로 영향이 없다.
+>
+> 📌 구현 메모: `OrderEntryConfig`는 고른 빈을 `target::create`로 만든 새 위임 객체를 `@Primary` 빈으로 노출한다. 고른 빈을 그대로 반환하면 같은 객체가 두 빈 이름으로 등록되어 `OrderService`/Facade 타입 주입 후보가 늘기 때문이다. `@Primary`는 구현 빈 여러 개 중 컨트롤러 주입 대상을 정한다.
+> `kift.order.entry`는 바깥 진입점만 고른다. 안쪽 `kift.order.stock-strategy`와의 조합은 검증하지 않으므로 3절 표대로 맞춰 준다.
 
 <br>
 

@@ -3,6 +3,7 @@ package io.github.kift.server.api.order.facade;
 import io.github.kift.common.web.exception.BusinessException;
 import io.github.kift.server.api.order.dto.OrderCreateResponse;
 import io.github.kift.server.api.order.exception.OrderErrorCode;
+import io.github.kift.server.api.order.service.OrderCreator;
 import io.github.kift.server.api.order.service.OrderService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -30,7 +31,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 @Component
 @ConditionalOnProperty(name = "kift.order.redis-lock.enabled", havingValue = "true")
-public class LettuceSpinLockOrderFacade {
+public class LettuceSpinLockOrderFacade implements OrderCreator {
 
     static final String KEY_PREFIX = "order:lock:";
 
@@ -64,6 +65,7 @@ public class LettuceSpinLockOrderFacade {
         this.spinInterval = spinInterval;
     }
 
+    @Override
     public OrderCreateResponse create(Long userId, String eventId) {
         String key = KEY_PREFIX + eventId;
         String token = UUID.randomUUID().toString();

@@ -15,7 +15,7 @@ import java.time.LocalDateTime;
 
 @Service
 @RequiredArgsConstructor
-public class OrderService {
+public class OrderService implements OrderCreator {
 
     // 4단계 Redis 재고 Facade도 같은 수량만큼 Redis 재고를 줄여야 해서 public으로 연다.
     public static final int ORDER_QUANTITY = 1;
@@ -28,6 +28,7 @@ public class OrderService {
      * 구매하기 버튼: 재고를 선점하고 결제 대기(PENDING) 주문을 만든다.
      * 재고 차감과 주문 저장은 한 트랜잭션이다. 어느 쪽이든 실패하면 둘 다 롤백된다.
      */
+    @Override
     @Transactional
     public OrderCreateResponse create(Long userId, String eventId) {
         LocalDateTime now = LocalDateTime.now();

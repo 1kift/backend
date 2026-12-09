@@ -3,6 +3,7 @@ package io.github.kift.server.api.order.facade;
 import io.github.kift.common.web.exception.BusinessException;
 import io.github.kift.server.api.order.dto.OrderCreateResponse;
 import io.github.kift.server.api.order.exception.OrderErrorCode;
+import io.github.kift.server.api.order.service.OrderCreator;
 import io.github.kift.server.api.order.service.OrderService;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
@@ -25,7 +26,7 @@ import java.util.concurrent.TimeUnit;
  */
 @Component
 @ConditionalOnProperty(name = "kift.order.redis-lock.enabled", havingValue = "true")
-public class RedissonLockOrderFacade {
+public class RedissonLockOrderFacade implements OrderCreator {
 
     static final String KEY_PREFIX = "order:lock:";
 
@@ -43,6 +44,7 @@ public class RedissonLockOrderFacade {
         this.waitTimeout = waitTimeout;
     }
 
+    @Override
     public OrderCreateResponse create(Long userId, String eventId) {
         RLock lock = redissonClient.getLock(KEY_PREFIX + eventId);
 

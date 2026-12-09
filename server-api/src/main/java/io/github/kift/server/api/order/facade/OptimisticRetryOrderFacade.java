@@ -3,6 +3,7 @@ package io.github.kift.server.api.order.facade;
 import io.github.kift.common.web.exception.BusinessException;
 import io.github.kift.server.api.order.dto.OrderCreateResponse;
 import io.github.kift.server.api.order.exception.OrderErrorCode;
+import io.github.kift.server.api.order.service.OrderCreator;
 import io.github.kift.server.api.order.service.OrderService;
 import io.github.kift.server.api.order.stock.StockVersionConflictException;
 import org.springframework.beans.factory.annotation.Value;
@@ -26,7 +27,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * <p>한계: 선착순처럼 같은 row에 충돌이 몰리면 한 번에 한 요청만 성공하고 나머지는 모두 재시도한다.
  */
 @Component
-public class OptimisticRetryOrderFacade {
+public class OptimisticRetryOrderFacade implements OrderCreator {
 
     private final OrderService orderService;
     private final int maxAttempts;
@@ -45,6 +46,7 @@ public class OptimisticRetryOrderFacade {
         this.backoff = backoff;
     }
 
+    @Override
     public OrderCreateResponse create(Long userId, String eventId) {
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
