@@ -11,8 +11,8 @@
 | 2 | DB 락: 비관적 락 → 낙관적 락 → 조건부 UPDATE | ✅ 완료 | 02-db-lock.md |
 | 3 | Redis 분산 락: Lettuce 스핀 락 → Redisson | ✅ 완료 | 03-redis-lock.md |
 | 4 | Redis 원자 연산: DECR → Lua 스크립트 | ✅ 완료 | 04-redis-atomic.md |
-| 5 | 재고 row 분할 + SKIP LOCKED, 대기열 (심화) | ⬜ | 05-*.md |
-| 마지막 | k6/nGrinder 부하 테스트로 방식별 TPS·응답시간 비교 | ⬜ | 99-benchmark.md |
+| 5 | 대기열 / Kafka 비동기 처리 등 (부하 테스트 결과로 결정) | ⏸ 보류 | 05-*.md |
+| 부하 테스트 | k6로 방식별 TPS·응답시간·병목 비교 (5단계보다 먼저) | ⬜ 계획 작성 | [benchmark-plan.md](benchmark-plan.md) → 99-benchmark.md |
 
 ## 각 단계 공통 작업 순서
 1. `StockReserver`의 새 구현체를 `server-api/.../order/stock/`에 추가한다.
@@ -146,6 +146,12 @@
   - Lua 적재 누락: 10건 모두 `STOCK_NOT_LOADED`, 키를 만들지 않음.
   - 소요: Lua 163 → 202 → 224ms (3단계 락 2~3초). 비교에는 쓰지 않음.
 - 남은 한계: 재고 두 곳(적재·보상·대사 필요), 일시적 품절, 보상 전 서버 장애 시 Redis 재고 손실(덜 파는 쪽), Redis 장애, 적재 시점 미정. 대사 작업은 구현하지 않았다.
+
+### 5단계 검토 결정 (2026-12-09): 보류, 부하 테스트 먼저
+- 검토한 후보: row 분할 + SKIP LOCKED, Kafka 순수 대기열, Redis 선차감 + Kafka 비동기 저장, 입장 대기열(Redis ZSET).
+- 보류한 이유: 재고가 항상 1~10개다. 4단계 Lua가 이미 DB로 가는 요청을 재고 수로 제한한다. 대기열은 트래픽 폭주를 견디기 위한 기술이라, 측정된 병목 없이 넣으면 근거가 약하다 (사용자 결정).
+- 부하 테스트를 먼저 하고, 결과를 [benchmark-plan.md](benchmark-plan.md) 7절 판단 기준에 대입해 5단계를 정한다.
+- 부하 테스트 계획은 `benchmark-plan.md`에 있다. 진행할 때 이 문서부터 읽는다.
 
 ### 이후 단계 공통 고려사항
 - 1인 1개 제한: `(userId, eventId)` 유니크 제약이나 Redis SET을 쓴다.
