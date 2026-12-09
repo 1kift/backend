@@ -7,6 +7,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 @Entity
 @Table(name="orders")
@@ -28,9 +29,6 @@ public class OrderEntity extends BaseEntity {
     private Long eventId;
 
     @Column(nullable = false)
-    private Long productId;
-
-    @Column(nullable = false)
     private int quantity;
 
     @Column(nullable = false)
@@ -38,21 +36,19 @@ public class OrderEntity extends BaseEntity {
 
     @Enumerated(EnumType.STRING)
     @Column(columnDefinition = "VARCHAR(20)",nullable = false)
-    private OrderStatus status = OrderStatus.PENDING;
+    private OrderStatus status;
 
     @Column(nullable = false)
     private LocalDateTime expiredAt;
 
-    public static OrderEntity pending(
-            String orderNo, Long userId, Long eventId, Long productId,
-            int quantity, int totalPrice, LocalDateTime expiredAt) {
+    public static OrderEntity pending(Long userId, Long eventId, int quantity, int totalPrice, LocalDateTime expiredAt) {
         OrderEntity order = new OrderEntity();
-        order.orderNo = orderNo;
+        order.orderNo = UUID.randomUUID().toString();
         order.userId = userId;
         order.eventId = eventId;
-        order.productId = productId;
         order.quantity = quantity;
         order.totalPrice = totalPrice;
+        order.status = OrderStatus.PENDING;
         order.expiredAt = expiredAt;
         return order;
     }

@@ -1,10 +1,10 @@
-package io.github.kift.server.api.orders.adapter.in.web;
+package io.github.kift.server.api.order.controller;
 
 import io.github.kift.common.web.response.ApiResponse;
 import io.github.kift.server.api.auth.userdetails.CustomUserDetails;
-import io.github.kift.server.api.orders.adapter.in.web.dto.CreateOrderRequest;
-import io.github.kift.server.api.orders.adapter.in.web.dto.CreateOrderResponse;
-import io.github.kift.server.api.orders.application.port.in.CreateOrderUseCase;
+import io.github.kift.server.api.order.dto.OrderCreateRequest;
+import io.github.kift.server.api.order.dto.OrderCreateResponse;
+import io.github.kift.server.api.order.service.OrderCreator;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -15,15 +15,16 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/orders")
 @RequiredArgsConstructor
 public class OrderController {
-    private final CreateOrderUseCase createOrderUseCase;
+
+    private final OrderCreator orderCreator;
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<CreateOrderResponse> create(
-            @Valid @RequestBody CreateOrderRequest request,
+    public ApiResponse<OrderCreateResponse> create(
+            @Valid @RequestBody OrderCreateRequest request,
             @AuthenticationPrincipal CustomUserDetails principal
-            ) {
+    ) {
         Long userId = principal.getUser().getId();
-        String orderNo = createOrderUseCase.create(userId, request.eventId(), request.productId());
-        return ApiResponse.ok(new CreateOrderResponse(orderNo));
+        return ApiResponse.ok(orderCreator.create(userId, request.eventId()), "주문이 생성되었습니다.");
     }
 }

@@ -44,6 +44,14 @@ public class EventEntity extends BaseEntity {
     @Column(columnDefinition = "VARCHAR(20)", nullable = false)
     private EventStatus status;
 
+    /**
+     * 재고 낙관적 락(OptimisticLockStockReserver) 전용 버전.
+     * JPA @Version이 아니다. @Version을 붙이면 모든 dirty checking UPDATE에 버전 검사가 들어가서
+     * 다른 재고 선점 방식(0·1단계 재현 등)의 동작까지 바뀌기 때문에, 버전 검사 UPDATE 쿼리로만 다룬다.
+     */
+    @Column(nullable = false)
+    private long stockVersion;
+
     public static EventEntity create(Long productId, int price, int stock,
                                      LocalDateTime openAt, LocalDateTime closeAt) {
         EventEntity event = new EventEntity();
@@ -71,5 +79,22 @@ public class EventEntity extends BaseEntity {
 
     public boolean isStarted(LocalDateTime now) {
         return !now.isBefore(openAt);
+    }
+
+    // 지금 구매할 수 있는 이벤트인지 (openAt <= now < closeAt, OPEN 상태)
+    public boolean isOpen(LocalDateTime now) {
+        return status == EventStatus.OPEN && isStarted(now) && now.isBefore(closeAt);
+    }
+
+    public boolean hasStock(int quantity) {
+        return remainingStock >= quantity;
+    }
+
+    // 재고가 음수가 되지 않게 막는 최소한의 보호. 동시성까지 막아 주지는 않는다.
+    public void decreaseStock(int quantity) {
+        if (!hasStock(quantity)) {
+            throw new IllegalStateException("남은 재고(" + remainingStock + ")보다 많이 차감할 수 없습니다: " + quantity);
+        }
+        this.remainingStock -= quantity;
     }
 }

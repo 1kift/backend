@@ -5,6 +5,7 @@ import io.github.kift.domain.event.entity.EventStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -26,4 +27,30 @@ public interface EventRepository extends JpaRepository<EventEntity, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT e FROM EventEntity e WHERE e.eventId = :eventId")
     Optional<EventEntity> findForUpdateByEventId(@Param("eventId") String eventId);
+
+    /**
+     * 낙관적 락: 읽었을 때의 버전이 그대로일 때만 계산한 재고 값을 쓴다 (compare-and-set).
+     * 반환값이 0이면 그 사이에 다른 트랜잭션이 재고를 바꾼 것이다.
+     */
+    @Modifying(clearAutomatically = true)
+    @Query("""
+            UPDATE EventEntity e
+               SET e.remainingStock = :newStock, e.stockVersion = :version + 1
+             WHERE e.id = :id AND e.stockVersion = :version
+            """)
+    int updateStockIfVersionMatches(@Param("id") Long id,
+                                    @Param("version") long version,
+                                    @Param("newStock") int newStock);
+
+    /**
+     * 조건부 UPDATE: 재고 확인과 차감을 한 문장으로 처리한다.
+     * 반환값이 0이면 재고가 부족하거나 이벤트가 없다.
+     */
+    @Modifying(clearAutomatically = true)
+    @Query("""
+            UPDATE EventEntity e
+               SET e.remainingStock = e.remainingStock - :quantity
+             WHERE e.eventId = :eventId AND e.remainingStock >= :quantity
+            """)
+    int decreaseStockIfAvailable(@Param("eventId") String eventId, @Param("quantity") int quantity);
 }
