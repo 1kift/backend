@@ -90,10 +90,10 @@ try {
 
 ### 설정: 필요한 프로퍼티와 생기는 빈
 
-| 방식 | 필요한 프로퍼티 | 생기는 빈 | 호출하는 빈 |
-|---|---|---|---|
-| ① Lettuce 스핀 락 | `kift.order.redis-lock.enabled=true` | `LettuceSpinLockOrderFacade`, `NoLockStockReserver` | `LettuceSpinLockOrderFacade` |
-| ② Redisson | `kift.order.redis-lock.enabled=true` | `RedissonClient`(`RedissonConfig`), `RedissonLockOrderFacade`, `NoLockStockReserver` | `RedissonLockOrderFacade` |
+| 방식 | 필요한 프로퍼티 | 생기는 빈 | 호출하는 빈 | HTTP 진입점 (`kift.order.entry`) |
+|---|---|---|---|---|
+| ① Lettuce 스핀 락 | `kift.order.redis-lock.enabled=true` | `LettuceSpinLockOrderFacade`, `NoLockStockReserver` | `LettuceSpinLockOrderFacade` | `lettuce` |
+| ② Redisson | `kift.order.redis-lock.enabled=true` | `RedissonClient`(`RedissonConfig`), `RedissonLockOrderFacade`, `NoLockStockReserver` | `RedissonLockOrderFacade` | `redisson` |
 
 - 공통: `kift.order.stock-strategy`는 기본값 `no-lock` 그대로 둔다. Redis 주소는 `spring.data.redis.host/port`.
 - 조정용: `kift.order.lock-wait-timeout`(기본 `5s`, ①②), `kift.order.lock-lease-time`(기본 `5s`, ①), `kift.order.lock-spin-interval`(기본 `20ms`, ①)
@@ -108,10 +108,6 @@ try {
 | `kift.order.redis-lock.enabled=true`일 때만 Redis 락 빈 생성 | Redisson은 빈을 만들 때 **바로 Redis에 연결**한다. 조건이 없으면 Redis 없이 띄우는 로컬 실행이나 0~2단계 테스트가 시작되지 않는다. |
 | Redisson **core** + `RedissonConfig`에서 빈 직접 생성 | Spring Boot starter는 Spring Data 버전별 모듈에 묶여 있다. Boot 4.1 호환이 확실하지 않아 core만 쓴다. |
 | Redis 주소는 `spring.data.redis.host/port` | Lettuce와 Redisson이 같은 설정을 쓴다. server-chat과 같은 Redis다. |
-
-<br>
-
-> 📌 컨트롤러는 아직 `OrderService`를 그대로 호출한다. 운영 경로에 어떤 방식을 쓸지는 아직 정하지 않았다.
 
 <br>
 

@@ -101,19 +101,15 @@ if (updated == 0) throw OUT_OF_STOCK;
 
 ### 설정: 필요한 프로퍼티와 생기는 빈
 
-| 방식 | 필요한 프로퍼티 | 생기는 빈 | 호출하는 빈 |
-|---|---|---|---|
-| ① 비관적 락 | `kift.order.stock-strategy=pessimistic` | `PessimisticLockStockReserver` | `OrderService` |
-| ② 낙관적 락 | `kift.order.stock-strategy=optimistic` | `OptimisticLockStockReserver` | `OptimisticRetryOrderFacade` |
-| ③ 조건부 UPDATE | `kift.order.stock-strategy=conditional-update` | `ConditionalUpdateStockReserver` | `OrderService` |
+| 방식 | 필요한 프로퍼티 | 생기는 빈 | 호출하는 빈 | HTTP 진입점 (`kift.order.entry`) |
+|---|---|---|---|---|
+| ① 비관적 락 | `kift.order.stock-strategy=pessimistic` | `PessimisticLockStockReserver` | `OrderService` | 없음 (기본값 `service`) |
+| ② 낙관적 락 | `kift.order.stock-strategy=optimistic` | `OptimisticLockStockReserver` | `OptimisticRetryOrderFacade` | `optimistic-retry` |
+| ③ 조건부 UPDATE | `kift.order.stock-strategy=conditional-update` | `ConditionalUpdateStockReserver` | `OrderService` | 없음 (기본값 `service`) |
 
 - 조정용: `kift.order.optimistic-max-attempts`(기본 `50`), `kift.order.optimistic-retry-backoff`(기본 `10ms`) (②)
 - `OptimisticRetryOrderFacade`는 조건 없이 **항상** 빈으로 생긴다. ②는 반드시 이 Facade로 호출해야 충돌 시 재시도한다.
 - `stock-strategy`는 값 하나만 고를 수 있다. 값마다 `StockReserver` 구현체가 하나만 빈으로 등록된다.
-
-<br>
-
-> 📌 컨트롤러는 아직 `OrderService`를 그대로 호출한다. 운영 경로에 어떤 방식을 쓸지는 아직 정하지 않았다.
 
 <br>
 

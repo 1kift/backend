@@ -44,9 +44,10 @@
 - 수치는 반드시 실제 테스트 출력에서 가져온다. 추정한 값은 쓰지 않는다.
 
 ## 현재 구조 (4단계 기준)
-- `OrderController`: `POST /api/v1/orders`
+- `OrderController`: `POST /api/v1/orders`. `OrderService` 대신 `OrderCreator`를 주입받는다.
+  - `order/config/OrderEntryConfig`가 `kift.order.entry`(기본 `service`)로 구현을 골라 `@Primary` 위임 빈으로 노출한다. 값: `service`, `synchronized`, `reentrant-lock`, `optimistic-retry`, `lettuce`, `redisson`(redis-lock.enabled 필요), `redis-decr`, `redis-lua`(redis-stock.enabled 필요). 알 수 없는 값이나 빈이 없으면 기동 실패. `stock-strategy`와의 조합은 검증하지 않는다.
   - `@AuthenticationPrincipal CustomUserDetails`로 사용자를 받는다.
-  - `ApiResponse.ok(orderService.create(...), "주문이 생성되었습니다.")`로 응답한다.
+  - `ApiResponse.ok(orderCreator.create(...), "주문이 생성되었습니다.")`로 응답한다.
 - `OrderService.create(Long userId, String eventId)`: `@Transactional`, 반환은 `OrderCreateResponse`
   1. `stockReserver.reserve(eventId, ORDER_QUANTITY)`
   2. `event.isOpen(now)`가 아니면 `EVENT_NOT_OPEN` (예외로 차감도 롤백)
@@ -56,7 +57,7 @@
   - 예외: 이벤트가 없으면 `EVENT_NOT_FOUND`, 재고가 부족하면 `OUT_OF_STOCK` (`BusinessException`)
   - 계약: 호출자의 트랜잭션 안에서 실행된다.
   - 구현체 선택: 프로퍼티 `kift.order.stock-strategy`로 정한다 (1단계에서 결정). 각 구현체에 `@ConditionalOnProperty(name = "kift.order.stock-strategy", havingValue = "...")`를 붙이고, `NoLockStockReserver`만 `matchIfMissing = true`(기본값 `no-lock`). 테스트는 `@TestPropertySource(properties = "kift.order.stock-strategy=...")`로 고른다.
-- Facade (`order/facade/`): 락이 트랜잭션 바깥을 감싸야 하는 방식에 쓴다. `OrderService`를 감싸는 별도 빈이고 `@Transactional`을 붙이지 않는다. 테스트가 직접 주입한다.
+- Facade (`order/facade/`): 락이 트랜잭션 바깥을 감싸야 하는 방식에 쓴다. `OrderService`를 감싸는 별도 빈이고 `@Transactional`을 붙이지 않는다. `OrderService`와 함께 모두 `OrderCreator`를 구현한다. 테스트는 직접 주입하고, HTTP는 `kift.order.entry`로 고른다.
   - `SynchronizedOrderFacade`, `ReentrantLockOrderFacade` (이벤트별 락 맵, `tryLock`, 대기 시간 `kift.order.lock-wait-timeout` 기본 5s, 실패하면 `ORDER_LOCK_TIMEOUT`)
   - `OptimisticRetryOrderFacade` (2단계): `StockVersionConflictException`이면 새 트랜잭션으로 재시도. `kift.order.optimistic-max-attempts` 기본 50, `kift.order.optimistic-retry-backoff` 기본 10ms, 다 쓰면 `ORDER_RETRY_EXHAUSTED`. 관찰용 재시도 카운터(`retryCount()`, `resetRetryCount()`)가 있다.
   - `LettuceSpinLockOrderFacade`, `RedissonLockOrderFacade` (3단계): 락 키 `order:lock:{eventId}`, 대기 시간은 `kift.order.lock-wait-timeout` 재사용, 실패하면 `ORDER_LOCK_TIMEOUT`.
@@ -71,7 +72,7 @@
 - `OrderService.ORDER_QUANTITY`는 4단계 Facade가 쓰도록 public이다.
 - Redis: `spring-boot-starter-data-redis` + `org.redisson:redisson:4.8.0`(starter 아닌 core, `order/config/RedissonConfig`에서 빈 생성). 주소는 `spring.data.redis.host/port`(application.yaml에 localhost:6379, server-chat과 같은 Redis).
 - `stock-strategy` 값: `no-lock`(기본), `synchronized`, `pessimistic`, `optimistic`, `conditional-update`
-  - 컨트롤러는 아직 `OrderService`를 바로 호출한다. 운영 경로에 어떤 방식을 쓸지는 정하지 않았다.
+  - 컨트롤러 기본값(`kift.order.entry=service`)은 `OrderService`를 그대로 호출한다. 다른 값은 부하 테스트([benchmark-plan.md](benchmark-plan.md))용이고, 운영 경로는 아직 정하지 않았다.
 - `EventEntity`
   - `isOpen(now)`, `hasStock(qty)`, `decreaseStock(qty)` (부족하면 `IllegalStateException`)
   - 재고 필드는 `totalStock`과 `remainingStock`이다.

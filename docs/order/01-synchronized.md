@@ -86,19 +86,15 @@ try {
 
 ### 설정: 필요한 프로퍼티와 생기는 빈
 
-| 방식 | 필요한 프로퍼티 | 생기는 빈 | 호출하는 빈 |
-|---|---|---|---|
-| ① 트랜잭션 안 synchronized | `kift.order.stock-strategy=synchronized` | `SynchronizedStockReserver` | `OrderService` |
-| ② Facade synchronized | 없음 (`stock-strategy` 기본값 `no-lock`) | `NoLockStockReserver` | `SynchronizedOrderFacade` |
-| ③ 이벤트별 ReentrantLock | 없음 (`stock-strategy` 기본값 `no-lock`) | `NoLockStockReserver` | `ReentrantLockOrderFacade` |
+| 방식 | 필요한 프로퍼티 | 생기는 빈 | 호출하는 빈 | HTTP 진입점 (`kift.order.entry`) |
+|---|---|---|---|---|
+| ① 트랜잭션 안 synchronized | `kift.order.stock-strategy=synchronized` | `SynchronizedStockReserver` | `OrderService` | 없음 (기본값 `service`) |
+| ② Facade synchronized | 없음 (`stock-strategy` 기본값 `no-lock`) | `NoLockStockReserver` | `SynchronizedOrderFacade` | `synchronized` |
+| ③ 이벤트별 ReentrantLock | 없음 (`stock-strategy` 기본값 `no-lock`) | `NoLockStockReserver` | `ReentrantLockOrderFacade` | `reentrant-lock` |
 
 - 조정용: `kift.order.lock-wait-timeout`(기본 `5s`, ③)
 - `SynchronizedOrderFacade`, `ReentrantLockOrderFacade`는 조건 없이 **항상** 빈으로 생긴다.
 - Facade는 `OrderService`를 감싸는 별도 빈이라 선택 대상이 아니다. 테스트가 직접 주입해서 쓴다.
-
-<br>
-
-> 컨트롤러는 아직 `OrderService`를 그대로 호출한다. JVM 락은 다중 서버에서 쓸 수 없어서 운영 경로로 채택하지 않았다.
 
 <br>
 

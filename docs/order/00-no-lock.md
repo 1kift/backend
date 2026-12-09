@@ -44,9 +44,9 @@ event.decreaseStock(quantity);                               // ③ 쓰기 (커�
 
 ### 설정: 필요한 프로퍼티와 생기는 빈
 
-| 방식 | 필요한 프로퍼티 | 생기는 빈 | 호출하는 빈 |
-|---|---|---|---|
-| 동시성 처리 없음 | 없음 (`kift.order.stock-strategy` 기본값 `no-lock`) | `NoLockStockReserver` | `OrderService` |
+| 방식 | 필요한 프로퍼티 | 생기는 빈 | 호출하는 빈 | HTTP 진입점 (`kift.order.entry`) |
+|---|---|---|---|---|
+| 동시성 처리 없음 | 없음 (`kift.order.stock-strategy` 기본값 `no-lock`) | `NoLockStockReserver` | `OrderService` | 없음 (기본값 `service`) |
 
 <br>
 

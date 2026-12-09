@@ -112,18 +112,14 @@ return redis.call('decrby', KEYS[1], ARGV[1])
 
 ### 설정: 필요한 프로퍼티와 생기는 빈
 
-| 방식 | 필요한 프로퍼티 | 생기는 빈 | 호출하는 빈 |
-|---|---|---|---|
-| ① DECR | `kift.order.redis-stock.enabled=true`<br>`kift.order.stock-strategy=conditional-update` | `RedisStockService`, `RedisDecrOrderFacade`, `ConditionalUpdateStockReserver` | `RedisDecrOrderFacade` |
-| ② Lua | `kift.order.redis-stock.enabled=true`<br>`kift.order.stock-strategy=conditional-update` | `RedisStockService`, `RedisLuaOrderFacade`, `ConditionalUpdateStockReserver` | `RedisLuaOrderFacade` |
+| 방식 | 필요한 프로퍼티 | 생기는 빈 | 호출하는 빈 | HTTP 진입점 (`kift.order.entry`) |
+|---|---|---|---|---|
+| ① DECR | `kift.order.redis-stock.enabled=true`<br>`kift.order.stock-strategy=conditional-update` | `RedisStockService`, `RedisDecrOrderFacade`, `ConditionalUpdateStockReserver` | `RedisDecrOrderFacade` | `redis-decr` |
+| ② Lua | `kift.order.redis-stock.enabled=true`<br>`kift.order.stock-strategy=conditional-update` | `RedisStockService`, `RedisLuaOrderFacade`, `ConditionalUpdateStockReserver` | `RedisLuaOrderFacade` | `redis-lua` |
 
 - `redis-stock.enabled=true`이면 `RedisStockService`와 **두 Facade가 함께** 생긴다(기본 `false`). Redis 주소는 `spring.data.redis.host/port`.
 - 3단계 `redis-lock.enabled`와 같은 패턴이다. Redis 없이 띄우는 로컬 실행과 0~2단계 테스트에 영향을 주지 않는다.
-
-<br>
-
-> 📌 컨트롤러는 아직 `OrderService`를 그대로 호출한다. 운영 경로에 어떤 방식을 쓸지는 아직 정하지 않았다.
-
+ㅇ
 <br>
 
 ## 3. 결과
