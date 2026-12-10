@@ -53,4 +53,16 @@ public interface EventRepository extends JpaRepository<EventEntity, Long> {
              WHERE e.eventId = :eventId AND e.remainingStock >= :quantity
             """)
     int decreaseStockIfAvailable(@Param("eventId") String eventId, @Param("quantity") int quantity);
+
+    /**
+     * 만료된 주문의 재고를 되돌린다.
+     * 버전도 올려야 낙관적 락 전략에서 복구 전에 읽은 값으로 계산한 차감이 복구분을 덮어쓰지 않는다.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE EventEntity e
+               SET e.remainingStock = e.remainingStock + :quantity, e.stockVersion = e.stockVersion + 1
+             WHERE e.id = :id
+            """)
+    int restoreStock(@Param("id") Long id, @Param("quantity") int quantity);
 }

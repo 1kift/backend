@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
-@Table(name="orders")
+@Table(name = "orders", indexes = @Index(name = "idx_orders_status_expired_at", columnList = "status, expired_at"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class OrderEntity extends BaseEntity {
@@ -54,6 +54,19 @@ public class OrderEntity extends BaseEntity {
     }
 
     public void markPaid() {
+        requirePending("결제 완료");
         this.status = OrderStatus.PAID;
+    }
+
+    // 결제하지 않은 채 만료 시각이 지난 주문. 재고 복구는 호출한 쪽(만료 스케줄러)이 한다.
+    public void expire() {
+        requirePending("만료");
+        this.status = OrderStatus.EXPIRED;
+    }
+
+    private void requirePending(String action) {
+        if (status != OrderStatus.PENDING) {
+            throw new IllegalStateException(status + " 주문은 " + action + " 처리할 수 없습니다: " + orderNo);
+        }
     }
 }
