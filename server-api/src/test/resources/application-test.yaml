@@ -4,3 +4,9 @@ spring:
   jpa:
     hibernate:
       ddl-auto: create-drop
+
+kift:
+  order:
+    # 테스트가 일부러 만든 만료 지난 PENDING 주문을 스케줄러가 도중에 EXPIRED로 바꾸지 않게 끈다.
+    expiration:
+      enabled: false
