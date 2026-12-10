@@ -38,7 +38,7 @@ public class PaymentController {
 
     @PostMapping("/complete")
     public ApiResponse<CompletePaymentResponse> complete(
-            @Valid @RequestBody CompletePaymentRequest request,
+            @Valid @RequestBody CompletePaymentRequest request, // paymentId
             @AuthenticationPrincipal CustomUserDetails principal
     ) {
         return ApiResponse.ok(CompletePaymentResponse.from(

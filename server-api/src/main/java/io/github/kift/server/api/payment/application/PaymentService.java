@@ -32,8 +32,6 @@ import java.util.UUID;
 @Slf4j
 public class PaymentService implements PaymentUseCase {
 
-    private final int COUPON_PRICE = 1000;
-
     private final PaymentRepository paymentRepository;
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
@@ -61,8 +59,7 @@ public class PaymentService implements PaymentUseCase {
         UserEntity buyer = userRepository.findByIdAndDeletedFalse(order.getUserId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,"구매자 정보를 찾을 수 없습니다."));
 
-        // findByOrderId를 했을떄 있으면 예외를 던지고
-        PaymentEntity payment = paymentRepository.findByOrderId(order.getId())
+        PaymentEntity payment = paymentRepository.findByOrderIdAndPaymentStatus(order.getId(), PaymentStatus.READY)
                 .orElseGet(() -> {
                     String paymentId = UUID.randomUUID().toString();
                     PaymentEntity ready = PaymentEntity.ready(
@@ -70,10 +67,6 @@ public class PaymentService implements PaymentUseCase {
                     );
                     return paymentRepository.save(ready);
                 });
-
-        if (payment.getPaymentStatus() != PaymentStatus.READY) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,"이미 완료되었거나 실패한 결제입니다.");
-        }
 
         return new PreparedPayment(
                 payment.getPaymentId(),
@@ -125,7 +118,9 @@ public class PaymentService implements PaymentUseCase {
      * 돈을 받았으면 쿠폰을 주거나(PAID) 환불한다(CANCELLED). 돈만 받고 둘 다 안 하는 경우는 없어야 한다.
      */
     private void sync(PaymentEntity payment) {
-        if (payment.getPaymentStatus() != PaymentStatus.READY) return;   // 이미 끝난 결제
+        PaymentStatus status = payment.getPaymentStatus();
+
+        if (status != PaymentStatus.READY && status != PaymentStatus.FAILED) return;   // 이미 끝난 결제
 
         GatewayPayment actual = paymentGateway.getPayment(payment.getPaymentId());
 
@@ -134,6 +129,11 @@ public class PaymentService implements PaymentUseCase {
             payment.markCancelled(cancelled.transactionId(), "포트원에서 취소된 결제");
             return;
         }
+        if(actual instanceof GatewayPayment.Failed failed) {
+            if (status == PaymentStatus.READY) payment.markFailed(failed.reason());
+            return;
+        }
+
         if (!(actual instanceof GatewayPayment.Paid paid)) return;   // 아직 결제 전
 
         if (paid.amount() != payment.getAmount()
@@ -146,7 +146,13 @@ public class PaymentService implements PaymentUseCase {
         }
 
         OrderEntity order = orderRepository.findById(payment.getOrderId()).orElseThrow();
+        if(order.getStatus() == OrderStatus.PAID) {
+            refund(payment, paid, "이미 결제된 주문이라 자동 환불");
+            return;
+        }
+
         Instant expiredAt = order.getExpiredAt().atZone(ZoneId.systemDefault()).toInstant();
+
         if (paid.paidAt().isAfter(expiredAt)) {
             refund(payment, paid, "결제 시간이 지나 자동 환불");
             return;
@@ -158,7 +164,6 @@ public class PaymentService implements PaymentUseCase {
 
     /**
      * 쿠폰을 줄 수 없는 결제를 PortOne에서 전액 환불한다.
-     * 환불에 실패하면 예외를 던져 READY로 남긴다: 웹훅 재전송이나 결제 확인을 다시 부를 때 다시 시도된다.
      */
     private void refund(PaymentEntity payment, GatewayPayment.Paid paid, String reason) {
         paymentGateway.refund(payment.getPaymentId(), reason);
