@@ -125,6 +125,28 @@ class PaymentApiTest extends ApiTest {
     }
 
     @Test
+    void 이미_만료된_주문에_결제가_확인되면_환불하고_주문은_EXPIRED로_남는다() {
+        // 만료 시각은 아직 안 지났지만 상태가 EXPIRED: paidAt 검사가 아니라 상태 가드가 환불하는지 본다.
+        OrderEntity order = OrderEntity.pending(USER_ID, 20L, 1, 1_000, LocalDateTime.now().plusHours(1));
+        order.expire();
+        orders.save(order);
+        payments.save(PaymentEntity.ready("payment-1", order.getId(), USER_ID, 1_000));
+        when(paymentGateway.getPayment("payment-1"))
+                .thenReturn(new GatewayPayment.Paid("tx-1", 1_000, "KRW", storeId, Instant.now()));
+
+        loginRequest()
+                .body("""
+                        {"paymentId": "payment-1"}
+                        """)
+                .when().post("/api/v1/payments/complete")
+                .then().statusCode(200);
+
+        verify(paymentGateway).refund("payment-1", "주문이 만료되어 자동 환불");
+        assertThat(payments.findByOrderId(order.getId()).orElseThrow().getPaymentStatus()).isEqualTo(PaymentStatus.CANCELLED);
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.EXPIRED);
+    }
+
+    @Test
     void 결제_완료_웹훅이_두_번_와도_포트원은_한_번만_조회하고_PAID가_된다() throws Exception {
         OrderEntity order = givenOrderExpiringAt(LocalDateTime.now().plusHours(1));
         payments.save(PaymentEntity.ready("payment-1", order.getId(), USER_ID, 1_000));

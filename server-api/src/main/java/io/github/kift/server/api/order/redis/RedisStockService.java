@@ -43,6 +43,14 @@ public class RedisStockService {
             return redis.call('decrby', KEYS[1], ARGV[1])
             """, Long.class);
 
+    // 키가 있을 때만 되돌린다. 키가 없을 때 INCRBY하면 0에서 시작한 키가 새로 생겨 잘못된 재고가 된다.
+    private static final DefaultRedisScript<Long> INCREASE_IF_LOADED_SCRIPT = new DefaultRedisScript<>("""
+            if redis.call('exists', KEYS[1]) == 0 then
+                return -2
+            end
+            return redis.call('incrby', KEYS[1], ARGV[1])
+            """, Long.class);
+
     private final StringRedisTemplate redisTemplate;
     private final EventRepository eventRepository;
 
@@ -76,6 +84,11 @@ public class RedisStockService {
     /** 남은 재고(0 이상), 또는 NOT_LOADED / NOT_ENOUGH */
     public long tryDecreaseByLua(String eventId, int quantity) {
         return redisTemplate.execute(DECREASE_SCRIPT, List.of(key(eventId)), String.valueOf(quantity));
+    }
+
+    /** 적재된 재고에만 INCRBY. 늘어난 재고, 또는 NOT_LOADED. 만료된 주문의 재고를 되돌릴 때 쓴다. */
+    public long incrementIfLoaded(String eventId, int quantity) {
+        return redisTemplate.execute(INCREASE_IF_LOADED_SCRIPT, List.of(key(eventId)), String.valueOf(quantity));
     }
 
     public void delete(String eventId) {

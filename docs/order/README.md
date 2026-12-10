@@ -46,6 +46,7 @@ POST /api/v1/orders
 | 진입점을 `OrderCreator` 인터페이스로 분리 | Facade 방식도 HTTP 경로로 측정할 수 있다 (부하 테스트). 기본값 `service`는 `OrderService`를 바로 호출한다. |
 | 재고 차감과 주문 저장을 한 트랜잭션으로 | 중간에 실패하면 **재고 차감도 함께 롤백**된다. |
 | 사용자 존재 확인을 다시 하지 않음 | JWT 필터가 요청마다 DB로 이미 확인한다. 가장 바쁜 경로에 쿼리를 늘리지 않는다. |
+| 결제 없이 만료된 주문은 스케줄러가 `EXPIRED` + 재고 복구 | 선점한 재고가 돌아오지 않으면 "품절인데 아무도 안 산" 상태가 된다. 자세한 내용은 [expiration-plan.md](expiration-plan.md). |
 
 <br>
 
@@ -82,6 +83,8 @@ POST /api/v1/orders
 | `order/service/OrderService` | 주문 생성 (재고 선점 + 주문 저장) |
 | `order/service/OrderCreator` | 주문 생성 진입점 인터페이스. `OrderService`와 모든 Facade가 구현한다. |
 | `order/config/OrderEntryConfig` | `kift.order.entry`로 컨트롤러가 쓸 구현을 고른다 (기본값 `service`). |
+| `order/expire/OrderExpirationService` | 만료 주문 하나를 `EXPIRED`로 바꾸고 DB 재고 복구 (주문 row 락 + 상태 확인) |
+| `order/expire/OrderExpirationScheduler` | 만료 시각이 지난 `PENDING` 주문을 주기적으로 처리하고, 4단계면 Redis 재고도 복구 (`kift.order.expiration.enabled`, 기본 `true`) |
 | `event/entity/EventEntity` | `isOpen`, `hasStock`, `decreaseStock` |
 | `test/.../order/concurrency/support/MySqlContainerTestSupport` | 테스트용 MySQL 컨테이너 |
 | `test/.../order/concurrency/support/ConcurrencyRunner` | 동시 요청 실행·집계 |
