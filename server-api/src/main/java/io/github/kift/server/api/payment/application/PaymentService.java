@@ -145,7 +145,13 @@ public class PaymentService implements PaymentUseCase {
             return;
         }
 
-        OrderEntity order = orderRepository.findById(payment.getOrderId()).orElseThrow();
+        // 만료 스케줄러와 같은 주문을 동시에 바꾸지 않게 주문 row를 잠근다. 먼저 잡은 쪽이 이긴다.
+        OrderEntity order = orderRepository.findForUpdateById(payment.getOrderId()).orElseThrow();
+        // 스케줄러가 먼저 만료시킨 주문: 재고가 이미 돌아갔으므로 쿠폰을 줄 수 없다. 주문 상태는 그대로 둔다.
+        if (order.getStatus() != OrderStatus.PENDING) {
+            refund(payment, paid, "주문이 만료되어 자동 환불");
+            return;
+        }
         Instant expiredAt = order.getExpiredAt().atZone(ZoneId.systemDefault()).toInstant();
         if (paid.paidAt().isAfter(expiredAt)) {
             refund(payment, paid, "결제 시간이 지나 자동 환불");
