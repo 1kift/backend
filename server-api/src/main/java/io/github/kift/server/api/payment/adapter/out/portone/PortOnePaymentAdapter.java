@@ -4,6 +4,7 @@ import io.github.kift.server.api.payment.application.port.out.GatewayPayment;
 import io.github.kift.server.api.payment.application.port.out.PaymentGateway;
 import io.portone.sdk.server.errors.PaymentNotFoundException;
 import io.portone.sdk.server.payment.CancelledPayment;
+import io.portone.sdk.server.payment.FailedPayment;
 import io.portone.sdk.server.payment.PaidPayment;
 import io.portone.sdk.server.payment.Payment;
 import io.portone.sdk.server.payment.PaymentClient;
@@ -35,6 +36,11 @@ public class PortOnePaymentAdapter implements PaymentGateway {
         if (actual instanceof CancelledPayment cancelled) {
             return new GatewayPayment.Cancelled(cancelled.getTransactionId());
         }
+        if(actual instanceof FailedPayment failed) {
+            String reason = failed.getFailure() == null ? null : failed.getFailure().getReason();
+            return new GatewayPayment.Failed(reason == null ? "포트원 결제 실패" : reason);
+        }
+
         if (actual instanceof PaidPayment paid) {
             return new GatewayPayment.Paid(
                     paid.getTransactionId(),
