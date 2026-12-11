@@ -1,11 +1,14 @@
 package io.github.kift.server.api.payment.application;
 
+import io.github.kift.domain.event.repository.EventRepository;
 import io.github.kift.domain.order.entity.OrderEntity;
 import io.github.kift.domain.order.entity.OrderStatus;
 import io.github.kift.domain.order.repository.OrderRepository;
 import io.github.kift.domain.payment.entity.PaymentEntity;
 import io.github.kift.domain.payment.entity.PaymentStatus;
 import io.github.kift.domain.payment.repository.PaymentRepository;
+import io.github.kift.domain.product.entity.ProductEntity;
+import io.github.kift.domain.product.repository.ProductRepository;
 import io.github.kift.domain.user.entity.UserEntity;
 import io.github.kift.domain.user.repository.UserRepository;
 import io.github.kift.server.api.payment.application.port.in.PaidWebhook;
@@ -36,6 +39,10 @@ public class PaymentService implements PaymentUseCase {
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
     private final PaymentGateway paymentGateway;
+    private final EventRepository eventRepository;
+    private final ProductRepository productRepository;
+
+    private static final String DEFAULT_ORDER_NAME = "1K Gift 쿠폰";
 
     @Value("${portone.store-id}")
     private String storeId;
@@ -70,7 +77,7 @@ public class PaymentService implements PaymentUseCase {
 
         return new PreparedPayment(
                 payment.getPaymentId(),
-                "1K Gift 쿠폰 1장",
+                orderName(order),
                 payment.getAmount(),
                 "KRW",
                 payment.getPayMethod(),
@@ -80,6 +87,19 @@ public class PaymentService implements PaymentUseCase {
                 buyer.getPhone(),
                 buyer.getEmail()
         );
+    }
+
+    // 결제창에 보일 주문명 = 상품명 (삭제된 상품도 이름은 그대로 쓴다). 수량은 항상 1이라 붙이지 않는다.
+    // 이벤트나 상품을 찾지 못하면 기본 이름을 쓴다. 표시용 이름 때문에 결제를 막지 않는다.
+    private String orderName(OrderEntity order) {
+        return eventRepository.findById(order.getEventId())
+                .flatMap(event -> productRepository.findById(event.getProductId()))
+                .map(ProductEntity::getName)
+                .orElseGet(() -> {
+                    log.warn("결제 준비: 상품명을 찾지 못해 기본 주문명 사용 orderNo={}, eventId={}",
+                            order.getOrderNo(), order.getEventId());
+                    return DEFAULT_ORDER_NAME;
+                });
     }
 
     /** 결제 완료 웹훅 처리. 서명 검증은 PaymentController에서 끝났다. */
