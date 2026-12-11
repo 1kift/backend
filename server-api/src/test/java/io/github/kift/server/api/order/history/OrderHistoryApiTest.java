@@ -20,6 +20,8 @@ import java.util.UUID;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.nullValue;
 
 class OrderHistoryApiTest extends ApiTest {
 
@@ -126,6 +128,88 @@ class OrderHistoryApiTest extends ApiTest {
         getOrders("?size=0").statusCode(400);
         getOrders("?size=101").statusCode(400);
         getOrders("?page=-1").statusCode(400);
+    }
+
+    @Test
+    void 결제완료_주문_상세는_PAID_결제_정보를_보여준다() {
+        OrderEntity order = givenOrder(USER_ID, LocalDateTime.now().plusMinutes(1));
+        PaymentEntity failed = givenPayment(order, "payment-failed");
+        failed.markFailed("결제창을 닫음");
+        payments.save(failed);
+        PaymentEntity paid = givenPayment(order, "payment-paid");
+        paid.markPaid("tx-paid");
+        payments.save(paid);
+        order.markPaid();
+        orders.save(order);
+
+        getOrder(order.getOrderNo())
+                .statusCode(200)
+                .body("data.orderNo", equalTo(order.getOrderNo()))
+                .body("data.displayStatus", equalTo("PAID"))
+                .body("data.payable", equalTo(false))
+                .body("data.eventId", equalTo(event.getEventId()))
+                .body("data.productName", equalTo("커피 기프티콘"))
+                .body("data.unitPrice", equalTo(1_000))
+                .body("data.quantity", equalTo(1))
+                .body("data.totalPrice", equalTo(1_000))
+                .body("data.payment.paymentId", equalTo("payment-paid"))
+                .body("data.payment.status", equalTo("PAID"))
+                .body("data.payment.amount", equalTo(1_000))
+                .body("data.payment.payMethod", equalTo("CARD"))
+                .body("data.payment.processedAt", notNullValue())
+                .body("data.payment.refundReason", nullValue());
+    }
+
+    @Test
+    void 환불된_주문_상세는_CANCELLED_결제와_환불_사유를_보여준다() {
+        OrderEntity order = givenOrder(USER_ID, LocalDateTime.now().minusMinutes(1));
+        PaymentEntity failed = givenPayment(order, "payment-failed");
+        failed.markFailed("결제창을 닫음");
+        payments.save(failed);
+        PaymentEntity cancelled = givenPayment(order, "payment-cancelled");
+        cancelled.markCancelled("tx-cancelled", "결제 시간이 지나 자동 환불");
+        payments.save(cancelled);
+        order.expire();
+        orders.save(order);
+
+        getOrder(order.getOrderNo())
+                .statusCode(200)
+                .body("data.displayStatus", equalTo("REFUNDED"))
+                .body("data.payable", equalTo(false))
+                .body("data.payment.paymentId", equalTo("payment-cancelled"))
+                .body("data.payment.status", equalTo("CANCELLED"))
+                .body("data.payment.refundReason", equalTo("결제 시간이 지나 자동 환불"));
+    }
+
+    @Test
+    void 결제대기_주문_상세는_결제할_수_있고_결제_정보가_없다() {
+        OrderEntity order = givenOrder(USER_ID, LocalDateTime.now().plusMinutes(1));
+        givenPayment(order, "payment-ready"); // 결제창만 연 상태
+
+        getOrder(order.getOrderNo())
+                .statusCode(200)
+                .body("data.displayStatus", equalTo("AWAITING_PAYMENT"))
+                .body("data.payable", equalTo(true))
+                .body("data.expiredAt", notNullValue())
+                .body("data.payment", nullValue());
+    }
+
+    @Test
+    void 다른_회원의_주문이나_없는_주문의_상세는_404를_반환한다() {
+        OrderEntity others = givenOrder(OTHER_USER_ID, LocalDateTime.now().plusMinutes(1));
+
+        getOrder(others.getOrderNo())
+                .statusCode(404)
+                .body("error.code", equalTo("ORDER_NOT_FOUND"));
+        getOrder("no-such-order")
+                .statusCode(404)
+                .body("error.code", equalTo("ORDER_NOT_FOUND"));
+    }
+
+    private ValidatableResponse getOrder(String orderNo) {
+        return loginRequest()
+                .when().get("/api/v1/orders/" + orderNo)
+                .then();
     }
 
     private ValidatableResponse getOrders(String query) {

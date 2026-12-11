@@ -1,5 +1,6 @@
 package io.github.kift.server.api.order.history;
 
+import io.github.kift.common.web.exception.BusinessException;
 import io.github.kift.common.web.response.PageResponse;
 import io.github.kift.domain.event.entity.EventEntity;
 import io.github.kift.domain.event.repository.EventRepository;
@@ -9,8 +10,10 @@ import io.github.kift.domain.payment.entity.PaymentEntity;
 import io.github.kift.domain.payment.repository.PaymentRepository;
 import io.github.kift.domain.product.entity.ProductEntity;
 import io.github.kift.domain.product.repository.ProductRepository;
+import io.github.kift.server.api.order.dto.OrderDetailResponse;
 import io.github.kift.server.api.order.dto.OrderSearchRequest;
 import io.github.kift.server.api.order.dto.OrderSummaryResponse;
+import io.github.kift.server.api.order.exception.OrderErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -62,6 +65,26 @@ public class OrderHistoryService {
                 .toList();
 
         return PageResponse.of(content, result.getNumber(), result.getSize(), result.getTotalElements());
+    }
+
+    // 남의 주문이나 없는 주문은 구분하지 않고 404 (남의 주문이 있는지 알려 주지 않는다).
+    public OrderDetailResponse getOrder(Long userId, String orderNo) {
+        OrderEntity order = orderRepository.findByOrderNoAndUserId(orderNo, userId)
+                .orElseThrow(() -> new BusinessException(OrderErrorCode.ORDER_NOT_FOUND));
+
+        // 이벤트나 상품을 찾지 못해도 주문 상세는 보여 준다 (eventId·상품명 null).
+        EventEntity event = eventRepository.findById(order.getEventId()).orElse(null);
+        String productName = event == null ? null : productRepository.findById(event.getProductId())
+                .map(ProductEntity::getName)
+                .orElse(null);
+        if (productName == null) {
+            log.warn("주문 상세: 상품명을 찾지 못함 orderNo={}, eventId={}", orderNo, order.getEventId());
+        }
+
+        OrderHistoryView view = OrderHistoryView.of(
+                order, paymentRepository.findAllByOrderId(order.getId()), LocalDateTime.now());
+
+        return OrderDetailResponse.of(order, event == null ? null : event.getEventId(), productName, view);
     }
 
     private Map<Long, List<PaymentEntity>> paymentsByOrderId(List<OrderEntity> orders) {
