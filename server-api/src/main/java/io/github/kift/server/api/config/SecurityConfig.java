@@ -71,8 +71,10 @@ public class SecurityConfig {
                                 // 상품 API 는 조회를 포함해 전부 관리자 전용이다 (사용자에게는 이벤트를 통해 노출된다).
                                 .requestMatchers("/api/v1/products/**").hasRole("ADMIN")
                                 // 이벤트 목록과 다음 이벤트는 메인 페이지에서 쓰므로 비로그인 허용,
-                                // 단건 조회(/{eventId})와 생성/수정/삭제는 관리자 전용이다. 공개 경로를 먼저 적어야 한다.
+                                // 이벤트 결과(/{eventId}/result)는 로그인한 회원 누구나,
+                                // 단건 조회(/{eventId})와 생성/수정/삭제는 관리자 전용이다. 공개·회원 경로를 먼저 적어야 한다.
                                 .requestMatchers(HttpMethod.GET, "/api/v1/events", "/api/v1/events/upcoming").permitAll()
+                                .requestMatchers(HttpMethod.GET, "/api/v1/events/*/result").authenticated()
                                 .requestMatchers("/api/v1/events/**").hasRole("ADMIN")
                                 // 회원 목록은 관리자 전용이다. /api/v1/users/me 는 아래 authenticated 로 로그인한 사용자 누구나.
                                 .requestMatchers(HttpMethod.GET, "/api/v1/users").hasRole("ADMIN")

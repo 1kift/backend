@@ -25,6 +25,9 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long>  {
     // 주문 상세 (락 없음). 남의 주문은 조회되지 않는다.
     Optional<OrderEntity> findByOrderNoAndUserId(String orderNo, Long userId);
 
+    // 이벤트 결과의 당첨자 (락 없음). 주문 생성 순 = 재고 선점에 먼저 성공한 순서.
+    List<OrderEntity> findByEventIdAndStatusOrderByCreatedAtAscIdAsc(Long eventId, OrderStatus status);
+
     // 만료 스케줄러가 처리할 주문 id. 락 없이 조회하고, 주문마다 findForUpdateById로 다시 확인한다.
     @Query("""
             SELECT o.id FROM OrderEntity o
