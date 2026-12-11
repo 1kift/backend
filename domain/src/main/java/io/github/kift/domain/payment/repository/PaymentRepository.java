@@ -6,6 +6,8 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface PaymentRepository extends JpaRepository<PaymentEntity, Long> {
@@ -13,4 +15,8 @@ public interface PaymentRepository extends JpaRepository<PaymentEntity, Long> {
     Optional<PaymentEntity> findByOrderIdAndPaymentStatus(Long orderId, PaymentStatus paymentStatus);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<PaymentEntity> findByPaymentId(String paymentId);
+
+    // 주문 내역 조회용. 한 주문에 결제가 여러 건일 수 있다 (FAILED 후 재시도, CANCELLED 자동 환불).
+    List<PaymentEntity> findAllByOrderIdIn(Collection<Long> orderIds);
+    List<PaymentEntity> findAllByOrderId(Long orderId);
 }
