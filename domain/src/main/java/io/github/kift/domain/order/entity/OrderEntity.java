@@ -10,7 +10,10 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
-@Table(name = "orders", indexes = @Index(name = "idx_orders_status_expired_at", columnList = "status, expired_at"))
+@Table(name = "orders", indexes = {
+        @Index(name = "idx_orders_status_expired_at", columnList = "status, expired_at"),
+        @Index(name = "idx_orders_user_created", columnList = "user_id, created_at")
+})
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class OrderEntity extends BaseEntity {

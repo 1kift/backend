@@ -4,6 +4,8 @@ import io.github.kift.domain.order.entity.OrderEntity;
 import io.github.kift.domain.order.entity.OrderStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -16,6 +18,12 @@ import java.util.Optional;
 public interface OrderRepository extends JpaRepository<OrderEntity, Long>  {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<OrderEntity> findLockedByOrderNoAndUserId(String orderNo, Long userId);
+
+    // 주문 내역 목록 (락 없음). 정렬은 Pageable로 받는다.
+    Page<OrderEntity> findByUserId(Long userId, Pageable pageable);
+
+    // 주문 상세 (락 없음). 남의 주문은 조회되지 않는다.
+    Optional<OrderEntity> findByOrderNoAndUserId(String orderNo, Long userId);
 
     // 만료 스케줄러가 처리할 주문 id. 락 없이 조회하고, 주문마다 findForUpdateById로 다시 확인한다.
     @Query("""
