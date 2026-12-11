@@ -7,9 +7,13 @@ import io.github.kift.domain.event.repository.EventRepository;
 import io.github.kift.domain.order.entity.OrderEntity;
 import io.github.kift.domain.order.repository.OrderRepository;
 import io.github.kift.domain.payment.entity.PaymentEntity;
+import io.github.kift.domain.payment.entity.PaymentStatus;
 import io.github.kift.domain.payment.repository.PaymentRepository;
 import io.github.kift.domain.product.entity.ProductEntity;
 import io.github.kift.domain.product.repository.ProductRepository;
+import io.github.kift.domain.user.repository.UserRepository;
+import io.github.kift.server.api.order.dto.OrderBuyerResponse;
+import io.github.kift.server.api.order.dto.OrderCheckoutResponse;
 import io.github.kift.server.api.order.dto.OrderDetailResponse;
 import io.github.kift.server.api.order.dto.OrderSearchRequest;
 import io.github.kift.server.api.order.dto.OrderSummaryResponse;
@@ -47,6 +51,7 @@ public class OrderHistoryService {
     private final PaymentRepository paymentRepository;
     private final EventRepository eventRepository;
     private final ProductRepository productRepository;
+    private final UserRepository userRepository;
 
     public PageResponse<OrderSummaryResponse> getOrders(Long userId, OrderSearchRequest request) {
         Page<OrderEntity> result = orderRepository.findByUserId(
@@ -67,24 +72,66 @@ public class OrderHistoryService {
         return PageResponse.of(content, result.getNumber(), result.getSize(), result.getTotalElements());
     }
 
-    // 남의 주문이나 없는 주문은 구분하지 않고 404 (남의 주문이 있는지 알려 주지 않는다).
     public OrderDetailResponse getOrder(Long userId, String orderNo) {
-        OrderEntity order = orderRepository.findByOrderNoAndUserId(orderNo, userId)
-                .orElseThrow(() -> new BusinessException(OrderErrorCode.ORDER_NOT_FOUND));
+        OrderEntity order = findMyOrder(userId, orderNo);
 
         // 이벤트나 상품을 찾지 못해도 주문 상세는 보여 준다 (eventId·상품명 null).
         EventEntity event = eventRepository.findById(order.getEventId()).orElse(null);
-        String productName = event == null ? null : productRepository.findById(event.getProductId())
-                .map(ProductEntity::getName)
-                .orElse(null);
-        if (productName == null) {
-            log.warn("주문 상세: 상품명을 찾지 못함 orderNo={}, eventId={}", orderNo, order.getEventId());
-        }
+        String productName = findProductName(order, event);
 
         OrderHistoryView view = OrderHistoryView.of(
                 order, paymentRepository.findAllByOrderId(order.getId()), LocalDateTime.now());
 
         return OrderDetailResponse.of(order, event == null ? null : event.getEventId(), productName, view);
+    }
+
+    /**
+     * 주문 확인(결제 전) 화면. 주문 직후와 마이페이지에서 다시 들어올 때 같이 쓴다.
+     * 만료되거나 이미 결제된 주문도 200으로 내려주고, 화면이 displayStatus·payable 을 보고 분기한다.
+     */
+    public OrderCheckoutResponse getCheckout(Long userId, String orderNo) {
+        OrderEntity order = findMyOrder(userId, orderNo);
+
+        EventEntity event = eventRepository.findById(order.getEventId()).orElse(null);
+        String productName = findProductName(order, event);
+
+        LocalDateTime now = LocalDateTime.now();
+        List<PaymentEntity> payments = paymentRepository.findAllByOrderId(order.getId());
+        OrderHistoryView view = OrderHistoryView.of(order, payments, now);
+
+        // 결제창을 열었다 닫은 결제. 실제로는 PortOne에서 결제가 끝났을 수 있으므로,
+        // 화면은 이 값이 있으면 결제 확인(POST /payments/complete)부터 한다. 결제할 수 있는 주문일 때만 준다.
+        String pendingPaymentId = !view.payable() ? null : payments.stream()
+                .filter(p -> p.getPaymentStatus() == PaymentStatus.READY)
+                .map(PaymentEntity::getPaymentId)
+                .findFirst()
+                .orElse(null);
+
+        OrderBuyerResponse buyer = userRepository.findByIdAndDeletedFalse(userId)
+                .map(OrderBuyerResponse::from)
+                .orElse(null);
+        if (buyer == null) {
+            log.warn("주문 확인: 구매자를 찾지 못함 orderNo={}", orderNo);
+        }
+
+        return OrderCheckoutResponse.of(order, productName, view, now, pendingPaymentId, buyer);
+    }
+
+    // 남의 주문이나 없는 주문은 구분하지 않고 404 (남의 주문이 있는지 알려 주지 않는다).
+    private OrderEntity findMyOrder(Long userId, String orderNo) {
+        return orderRepository.findByOrderNoAndUserId(orderNo, userId)
+                .orElseThrow(() -> new BusinessException(OrderErrorCode.ORDER_NOT_FOUND));
+    }
+
+    // 삭제된 상품도 이름은 보여 준다. 이벤트나 상품을 찾지 못하면 null.
+    private String findProductName(OrderEntity order, EventEntity event) {
+        String productName = event == null ? null : productRepository.findById(event.getProductId())
+                .map(ProductEntity::getName)
+                .orElse(null);
+        if (productName == null) {
+            log.warn("주문 내역: 상품명을 찾지 못함 orderNo={}, eventId={}", order.getOrderNo(), order.getEventId());
+        }
+        return productName;
     }
 
     private Map<Long, List<PaymentEntity>> paymentsByOrderId(List<OrderEntity> orders) {
