@@ -3,6 +3,7 @@ package io.github.kift.server.api.order.controller;
 import io.github.kift.common.web.response.ApiResponse;
 import io.github.kift.common.web.response.PageResponse;
 import io.github.kift.server.api.auth.userdetails.CustomUserDetails;
+import io.github.kift.server.api.order.dto.OrderCheckoutResponse;
 import io.github.kift.server.api.order.dto.OrderCreateRequest;
 import io.github.kift.server.api.order.dto.OrderCreateResponse;
 import io.github.kift.server.api.order.dto.OrderDetailResponse;
@@ -52,5 +53,15 @@ public class OrderController {
     ) {
         Long userId = principal.getUser().getId();
         return ApiResponse.ok(orderHistoryService.getOrder(userId, orderNo), "주문 상세 조회 성공");
+    }
+
+    // 주문 확인(결제 전) 화면: 주문 직후, 또는 마이페이지에서 다시 들어올 때
+    @GetMapping("/{orderNo}/checkout")
+    public ApiResponse<OrderCheckoutResponse> getCheckout(
+            @PathVariable String orderNo,
+            @AuthenticationPrincipal CustomUserDetails principal
+    ) {
+        Long userId = principal.getUser().getId();
+        return ApiResponse.ok(orderHistoryService.getCheckout(userId, orderNo), "주문 확인 조회 성공");
     }
 }
