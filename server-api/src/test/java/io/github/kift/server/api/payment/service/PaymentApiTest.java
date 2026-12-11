@@ -1,11 +1,15 @@
 package io.github.kift.server.api.payment.service;
 
+import io.github.kift.domain.event.entity.EventEntity;
+import io.github.kift.domain.event.repository.EventRepository;
 import io.github.kift.domain.order.entity.OrderEntity;
 import io.github.kift.domain.order.entity.OrderStatus;
 import io.github.kift.domain.order.repository.OrderRepository;
 import io.github.kift.domain.payment.entity.PaymentEntity;
 import io.github.kift.domain.payment.entity.PaymentStatus;
 import io.github.kift.domain.payment.repository.PaymentRepository;
+import io.github.kift.domain.product.entity.ProductEntity;
+import io.github.kift.domain.product.repository.ProductRepository;
 import io.github.kift.server.api.payment.application.port.out.GatewayPayment;
 import io.github.kift.server.api.payment.application.port.out.PaymentGateway;
 import io.github.kift.server.api.support.ApiTest;
@@ -23,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Base64;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.equalTo;
@@ -36,6 +41,8 @@ class PaymentApiTest extends ApiTest {
 
     @Autowired OrderRepository orders;
     @Autowired PaymentRepository payments;
+    @Autowired EventRepository events;
+    @Autowired ProductRepository products;
 
     @MockitoBean PaymentGateway paymentGateway;
 
@@ -191,6 +198,27 @@ class PaymentApiTest extends ApiTest {
                 .body(body)
                 .when().post("/api/v1/payments/webhook")
                 .then();
+    }
+
+    @Test
+    void 결제_준비의_주문명은_상품명이다() {
+        // DatabaseCleanup은 주문과 결제만 비운다. 상품 code는 unique라서 테스트마다 새 코드로 만든다.
+        String code = "P-" + UUID.randomUUID().toString().substring(0, 8);
+        ProductEntity product = products.save(ProductEntity.create(code, "치킨 기프티콘", 30_000, 5));
+        LocalDateTime now = LocalDateTime.now();
+        EventEntity event = events.save(EventEntity.create(product.getId(), 1_000, 5, now.minusMinutes(10), now.plusHours(1)));
+        OrderEntity order = orders.save(OrderEntity.pending(USER_ID, event.getId(), 1, 1_000, now.plusHours(1)));
+
+        prepare(order).statusCode(200)
+                .body("data.orderName", equalTo("치킨 기프티콘"));
+    }
+
+    @Test
+    void 상품을_찾지_못하면_기본_주문명으로_결제를_준비한다() {
+        OrderEntity order = givenOrderExpiringAt(LocalDateTime.now().plusHours(1)); // 없는 이벤트(20L)의 주문
+
+        prepare(order).statusCode(200)
+                .body("data.orderName", equalTo("1K Gift 쿠폰"));
     }
 
     private ValidatableResponse prepare(OrderEntity order) {
