@@ -5,16 +5,24 @@ import io.github.kift.common.web.response.PageResponse;
 import io.github.kift.domain.event.entity.EventEntity;
 import io.github.kift.domain.event.entity.EventStatus;
 import io.github.kift.domain.event.repository.EventRepository;
+import io.github.kift.domain.order.entity.OrderEntity;
+import io.github.kift.domain.order.entity.OrderStatus;
+import io.github.kift.domain.order.repository.OrderRepository;
 import io.github.kift.domain.product.entity.ProductEntity;
 import io.github.kift.domain.product.repository.ProductRepository;
+import io.github.kift.domain.user.entity.UserEntity;
+import io.github.kift.domain.user.repository.UserRepository;
 import io.github.kift.server.api.event.dto.EventCreateRequest;
 import io.github.kift.server.api.event.dto.EventResponse;
+import io.github.kift.server.api.event.dto.EventResultResponse;
 import io.github.kift.server.api.event.dto.EventSearchRequest;
 import io.github.kift.server.api.event.dto.EventSummaryResponse;
 import io.github.kift.server.api.event.dto.EventUpdateRequest;
+import io.github.kift.server.api.event.dto.EventWinnerResponse;
 import io.github.kift.server.api.event.exception.EventErrorCode;
 import io.github.kift.server.api.product.exception.ProductErrorCode;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -22,11 +30,17 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 이벤트 재고는 상품 재고에서 떼어 배정한다 (할당 모델).
  * 이벤트를 만들면 그만큼 상품 재고가 줄고, 주문은 이벤트 재고(remainingStock)만 줄인다.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -38,6 +52,8 @@ public class EventService {
 
     private final EventRepository eventRepository;
     private final ProductRepository productRepository;
+    private final OrderRepository orderRepository;
+    private final UserRepository userRepository;
 
     @Transactional
     public EventResponse create(EventCreateRequest request) {
@@ -166,6 +182,36 @@ public class EventService {
                 .orElseThrow(() -> new BusinessException(EventErrorCode.EVENT_NOT_FOUND));
 
         return EventResponse.from(event, findProduct(event.getProductId()));
+    }
+
+    /**
+     * 로그인한 회원용 이벤트 결과. 당첨자는 결제까지 끝낸(PAID) 주문의 회원이고, 선착순(주문 생성 순)으로 정렬한다.
+     * 결제 대기(PENDING) 주문은 만료될 수 있어서 넣지 않는다.
+     */
+    public EventResultResponse getResult(String eventId, Long userId) {
+        EventEntity event = eventRepository.findByEventId(eventId)
+                .orElseThrow(() -> new BusinessException(EventErrorCode.EVENT_NOT_FOUND));
+        ProductEntity product = findProduct(event.getProductId());
+
+        List<OrderEntity> paidOrders =
+                orderRepository.findByEventIdAndStatusOrderByCreatedAtAscIdAsc(event.getId(), OrderStatus.PAID);
+
+        // 탈퇴(soft delete)해도 닉네임은 남아 있으므로 그대로 보여 준다.
+        Set<Long> winnerIds = paidOrders.stream().map(OrderEntity::getUserId).collect(Collectors.toSet());
+        Map<Long, String> nicknameById = userRepository.findAllById(winnerIds).stream()
+                .collect(Collectors.toMap(UserEntity::getId, UserEntity::getNickname));
+
+        List<EventWinnerResponse> winners = new ArrayList<>();
+        for (OrderEntity order : paidOrders) {
+            String nickname = nicknameById.get(order.getUserId());
+            if (nickname == null) {
+                log.warn("이벤트 결과: 당첨자 회원을 찾지 못해 제외 eventId={}, orderNo={}", eventId, order.getOrderNo());
+                continue;
+            }
+            winners.add(new EventWinnerResponse(nickname, order.getCreatedAt(), order.getUserId().equals(userId)));
+        }
+
+        return EventResultResponse.of(event, product, winners);
     }
 
     /**
