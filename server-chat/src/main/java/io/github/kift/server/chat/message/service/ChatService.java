@@ -7,6 +7,7 @@ import io.github.kift.server.chat.message.dto.ChatMessageRequest;
 import io.github.kift.server.chat.message.redis.ChatRateLimiter;
 import io.github.kift.server.chat.message.repository.ChatHistoryRepository;
 import io.github.kift.server.chat.moderation.ChatSanctionService;
+import io.github.kift.server.chat.moderation.redis.ModerationStream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -20,6 +21,7 @@ public class ChatService {
     private final ChatHistoryRepository chatHistoryRepository;
     private final ChatSanctionService sanctions;
     private final ChatRateLimiter rateLimiter;
+    private final ModerationStream moderationStream;
     private final Clock clock;
 
     public void sendMessage(Long userId, ChatMessageRequest request) {
@@ -39,5 +41,8 @@ public class ChatService {
         }
 
         chatHistoryRepository.saveAndPublish(message);
+        if (user.getRole() != UserRole.ADMIN) {
+            moderationStream.add(message);   // 판별은 워커가 따로 한다 (docs/chat/04-connect.md ③)
+        }
     }
 }
