@@ -25,6 +25,7 @@ public class ChatHistoryRepository {
 
     private static final String HISTORY_KEY = "chat:history:global";
     private static final String HIDDEN_KEY_PREFIX = "chat:hidden:";
+    private static final String MASKED_KEY_PREFIX = "chat:masked:";
     private static final Duration HIDDEN_TTL = Duration.ofHours(24);
 
     private final StringRedisTemplate redisTemplate;
@@ -78,13 +79,21 @@ public class ChatHistoryRepository {
             return -2
             """, Long.class);
 
+    // 기록에서 찾지 않는다. 판별이 끝났을 때 이미 기록(200개)에서 밀려났어도 화면에서는 가려야 하기 때문이다.
+    private static final DefaultRedisScript<Long> MASK_AND_PUBLISH_SCRIPT = new DefaultRedisScript<>("""
+            redis.call('SET', KEYS[1], '1', 'EX', ARGV[3])
+            local result = redis.pcall('PUBLISH', ARGV[1], ARGV[2])
+            if type(result) == 'table' and result.err then return -1 end
+            return result
+            """, Long.class);
+
     public void saveAndPublish(ChatMessage message) {
 
         Long subscriberCount;
 
         try {
-            String storedMessage = jsonMapper.writeValueAsString(message);
-            String publicMessage = jsonMapper.writeValueAsString(message.toResponse());
+            String storedMessage = jsonMapper.writeValueAsString(message); // 저장되는 메세지
+            String publicMessage = jsonMapper.writeValueAsString(message.toResponse()); // 보여지는 메세지
 
             subscriberCount = redisTemplate.execute(
                     SAVE_AND_PUBLISH_SCRIPT,
@@ -145,20 +154,41 @@ public class ChatHistoryRepository {
         return true;
     }
 
+    /** 판별기가 문제라고 본 채팅을 가리고 모두에게 알린다. 원문은 기록에 그대로 둔다. */
+    public void maskAndPublish(ChatVisibilityEvent event) {
+        Long subscribers;
+        try {
+            subscribers = redisTemplate.execute(MASK_AND_PUBLISH_SCRIPT,
+                    List.of(MASKED_KEY_PREFIX + event.chatId()),
+                    chatChannelTopic.getTopic(), jsonMapper.writeValueAsString(event),
+                    String.valueOf(HIDDEN_TTL.toSeconds()));
+        } catch (JacksonException | DataAccessException e) {
+            throw new ChatStorageException("채팅 가림 결과를 확인할 수 없습니다.", e);
+        }
+        if (subscribers == null || subscribers <= 0) {
+            throw new ChatPublishException("채팅 가림 방송 결과를 확인할 수 없습니다.");
+        }
+    }
+
     public List<ChatMessageResponse> findRecent(int fetchSize) {
         var messages = readStoredMessages(fetchSize).toList();
 
         if (messages.isEmpty()) {
             return List.of();
         }
-        var hidden = redisTemplate.opsForValue().multiGet(messages.stream()
-                .map(message -> HIDDEN_KEY_PREFIX + message.chatId()).toList());
-        if (hidden == null) {
+        // 앞 절반은 숨김 표시, 뒤 절반은 가림 표시다
+        int count = messages.size();
+        var marks = redisTemplate.opsForValue().multiGet(Stream.concat(
+                messages.stream().map(message -> HIDDEN_KEY_PREFIX + message.chatId()),
+                messages.stream().map(message -> MASKED_KEY_PREFIX + message.chatId())).toList());
+        if (marks == null) {
             throw new ChatStorageException("숨긴 채팅을 확인할 수 없습니다.", null);
         }
-        return IntStream.range(0, messages.size())
-                .filter(index -> hidden.get(index) == null)
-                .mapToObj(index -> messages.get(index).toResponse())
+        return IntStream.range(0, count)
+                .filter(index -> marks.get(index) == null)
+                .mapToObj(index -> marks.get(count + index) == null
+                        ? messages.get(index).toResponse()
+                        : messages.get(index).toMaskedResponse())
                 .toList();
     }
 

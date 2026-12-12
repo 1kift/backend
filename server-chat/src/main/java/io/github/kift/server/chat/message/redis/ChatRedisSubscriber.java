@@ -28,7 +28,8 @@ public class ChatRedisSubscriber implements MessageListener {
 
         try {
             var payload = jsonMapper.readTree(body);
-            if (ChatVisibilityEvent.CHAT_HIDDEN.equals(payload.path("eventType").asText())) {
+            String eventType = payload.path("eventType").asText();
+            if (ChatVisibilityEvent.CHAT_HIDDEN.equals(eventType) || ChatVisibilityEvent.CHAT_MASKED.equals(eventType)) {
                 var event = jsonMapper.treeToValue(payload, ChatVisibilityEvent.class);
                 if (event.chatId() != null) {
                     messagingTemplate.convertAndSend(ChatVisibilityEvent.DESTINATION, event);
