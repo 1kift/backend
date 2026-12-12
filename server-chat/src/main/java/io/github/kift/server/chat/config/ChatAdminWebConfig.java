@@ -16,4 +16,5 @@ public class ChatAdminWebConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(adminAuth).addPathPatterns("/api/v1/admin/chats/**");
     }
+
 }

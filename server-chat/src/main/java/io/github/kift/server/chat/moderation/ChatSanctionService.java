@@ -30,8 +30,8 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class ChatSanctionService {
 
-    private static final long WARNING_SECONDS = 30;
-    private static final long BAN_THRESHOLD = 3;
+    private static final long WARNING_SECONDS = 30; // 30초 간 채팅 못침
+    private static final long BAN_THRESHOLD = 3; // 3번하면 영구 정지
     private static final Comparator<ChatSanctionEntity> SEVERITY = Comparator
             .comparing((ChatSanctionEntity sanction) -> sanction.getSanctionType() == SanctionType.BAN)
             .thenComparing(ChatSanctionEntity::getId);
