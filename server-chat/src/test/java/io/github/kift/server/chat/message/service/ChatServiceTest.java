@@ -13,6 +13,7 @@ import io.github.kift.server.chat.message.dto.ChatMessageRequest;
 import io.github.kift.server.chat.message.redis.ChatRateLimiter;
 import io.github.kift.server.chat.message.repository.ChatHistoryRepository;
 import io.github.kift.server.chat.moderation.ChatSanctionService;
+import io.github.kift.server.chat.moderation.redis.ModerationStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,6 +32,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -43,13 +45,14 @@ class ChatServiceTest {
     @Mock ChatHistoryRepository history;
     @Mock ChatSanctionService sanctions;
     @Mock ChatRateLimiter rateLimiter;
+    @Mock ModerationStream moderationStream;
     ChatService service;
 
     private final Clock clock = Clock.fixed(Instant.parse("2026-12-04T00:00:00Z"), ZoneId.of("Asia/Seoul"));
 
     @BeforeEach
     void setUp() {
-        service = new ChatService(history, sanctions, rateLimiter, clock);
+        service = new ChatService(history, sanctions, rateLimiter, moderationStream, clock);
     }
 
     @Test
@@ -72,6 +75,30 @@ class ChatServiceTest {
     }
 
     @Test
+    void 일반_회원의_메시지는_보낸_뒤_판별_대기열에_넣는다() {
+        when(sanctions.requireEligibleSender(17L)).thenReturn(member());
+        when(rateLimiter.check(eq(17L), anyString())).thenReturn(ChatRateLimiter.Decision.ALLOWED);
+
+        service.sendMessage(17L, request());
+
+        ArgumentCaptor<ChatMessage> published = ArgumentCaptor.forClass(ChatMessage.class);
+        var order = inOrder(history, moderationStream);
+        order.verify(history).saveAndPublish(published.capture());
+        order.verify(moderationStream).add(published.getValue());
+    }
+
+    @Test
+    void 관리자의_메시지는_판별하지_않는다() {
+        when(sanctions.requireEligibleSender(17L)).thenReturn(
+                UserEntity.createAdmin("user@example.test", "fixture", "이름", "관리자", "01000000412"));
+
+        service.sendMessage(17L, request());
+
+        verify(history).saveAndPublish(any());
+        verifyNoInteractions(moderationStream);
+    }
+
+    @Test
     void 연결_후_탈퇴한_회원은_저장이나_발행_전에_차단한다() {
         when(sanctions.requireEligibleSender(17L)).thenThrow(new ChatUnauthorizedException());
         assertThatThrownBy(() -> service.sendMessage(17L, request())).isInstanceOf(ChatUnauthorizedException.class);
@@ -90,7 +117,7 @@ class ChatServiceTest {
         ArgumentCaptor<ChatMessage> candidate = ArgumentCaptor.forClass(ChatMessage.class);
         verify(sanctions).handleSpam(candidate.capture());
         assertThat(candidate.getValue().content()).isEqualTo("채팅 메시지");
-        verifyNoInteractions(history);
+        verifyNoInteractions(history, moderationStream);
     }
 
     @Test

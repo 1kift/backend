@@ -6,6 +6,14 @@ chat:
   rate-limit:
     window: 5s
     max-messages: 10
+  # AI 판별 (docs/chat/04-connect.md). 켜려면 CHAT_MODERATION_ENABLED=true와 GMS_BASE_URL, GMS_KEY가 필요하다.
+  moderation:
+    enabled: ${CHAT_MODERATION_ENABLED:false}
+    base-url: ${GMS_BASE_URL:}
+    api-key: ${GMS_KEY:}
+    model: claude-haiku-5-5
+    batch-size: 50
+    workers: 4
 
 spring:
   application:
