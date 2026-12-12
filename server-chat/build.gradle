@@ -1,6 +1,11 @@
 plugins {
     id 'org.springframework.boot'
 }
+dependencyManagement {
+    imports {
+        mavenBom 'org.springframework.ai:spring-ai-bom:2.0.3'
+    }
+}
 
 dependencies {
 
@@ -22,9 +27,50 @@ dependencies {
     //Redis 연동
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
 
+    // 채팅 AI 판별 (docs/chat/04-connect.md): Claude Haiku 5.5를 SSAFY GMS로 부른다.
+    // starter 대신 모델만 넣는다. 옵션(생각 끔, 다시 보내기 0번)을 묶음 시험과 같게 코드에서 정하기 위해서다.
+    implementation 'org.springframework.ai:spring-ai-client-chat'
+    implementation 'org.springframework.ai:spring-ai-anthropic'
+
     //테스트
     testImplementation 'org.springframework.boot:spring-boot-starter-validation-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+}
 
-
+// 판별기 실험 (docs/chat/ai-experiment-plan.md): src/eval 폴더.
+// ./gradlew :server-chat:eval 로만 돌고, ./gradlew test 나 build 에는 섞이지 않는다.
+testing {
+    suites {
+        eval(JvmTestSuite) {
+            // JUnit 버전을 Spring Boot가 정한 값(6.0.3)에 맞춘다. 안 적으면 Gradle 기본값(5.12.2)이 들어온다.
+            useJUnitJupiter(dependencyManagement.importedProperties['junit-jupiter.version'])
+            dependencies {
+                implementation project()                                    // main의 판별기, Redis Stream, 워커
+                implementation 'org.springframework.boot:spring-boot-starter-data-redis'  // 5000개 흐름 시험
+                implementation project(':domain')                           // SanctionReason
+                implementation 'org.assertj:assertj-core'
+                implementation 'org.apache.commons:commons-csv:1.14.1'
+                implementation 'org.springframework.ai:spring-ai-client-chat'  // ChatClient
+                implementation 'org.springframework.ai:spring-ai-ollama'       // 2단계: Hugging Face 모델
+                implementation 'org.springframework.ai:spring-ai-vector-store' // 임베딩 코사인 유사도
+                implementation 'org.springframework.ai:spring-ai-anthropic'    // 3단계: Claude
+                implementation 'org.springframework.ai:spring-ai-openai'       // 3단계: ChatGPT (비교)
+            }
+            targets.configureEach {
+                testTask.configure { task ->
+                    // 레포 루트의 .env(git에 안 올림)를 읽어 실험 JVM의 환경 변수로 넘긴다
+                    def envFile = rootProject.file('.env')
+                    if (envFile.exists()) {
+                        envFile.eachLine('UTF-8') { line ->
+                            def text = line.trim()
+                            if (text && !text.startsWith('#') && text.contains('=')) {
+                                def parts = text.split('=', 2)
+                                task.environment(parts[0].trim(), parts[1].trim())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
