@@ -1,1 +1,282 @@
 # Kift
+
+<br>
+
+## 1. 소개
+
+> **Kift**(Kilo + Gift)는 정해진 시각에 열리는 이벤트에서 기프티콘을 **1,000원에 한정 수량**으로 판매하는 서비스입니다.
+> 
+> 이벤트가 열리는 순간 주문이 한꺼번에 몰리고, 기다리는 사람들은 실시간 채팅으로 이야기합니다.
+> 
+> 이 Repo는 주문·결제를 맡는 API 서버와 채팅 서버를 담고 있습니다. 화면은 [kift-frontend](https://github.com/1kift/frontend)에 있습니다.
+
+<br>
+
+### 기술 스택
+
+| 구분 | 기술 |
+|---|---|
+| 언어, 프레임워크 | Java 25, Spring Boot 4.1.3, Gradle 멀티 모듈 |
+| 데이터 | Spring Data JPA, MySQL, Redis (Lettuce, Redisson, Lua, Pub/Sub, Streams) |
+| 인증 | Spring Security, JWT |
+| 실시간 | WebSocket, STOMP |
+| AI | Spring AI 2.0.3, Claude Haiku 5.5 |
+| 결제 | PortOne V2 |
+| 테스트 | JUnit, Testcontainers, REST Assured |
+
+<br>
+
+## 2. 아키텍처
+
+```mermaid
+flowchart LR
+    Client["클라이언트"]
+
+    subgraph Backend["백엔드"]
+        API["server-api :8080<br/>회원, 상품, 이벤트, 주문, 결제"]
+        Chat["server-chat :8081<br/>실시간 채팅, 제재, AI 판별"]
+    end
+
+    MySQL[("MySQL")]
+    Redis[("Redis")]
+    PortOne["PortOne"]
+    Claude["Claude Haiku 5.5<br/>(SSAFY GMS 경유)"]
+
+    Client -->|REST| API
+    Client -->|"STOMP, REST"| Chat
+    API --> MySQL
+    API -.->|"재고 락, 재고 차감 (선택)"| Redis
+    API <-->|"결제 조회, 환불, 웹훅"| PortOne
+    Chat --> MySQL
+    Chat -->|"채팅 기록, Pub/Sub, Stream"| Redis
+    Chat -.->|"묶음 판별 (선택)"| Claude
+```
+
+| 모듈 | 역할 |
+|---|---|
+| `server-api` | 회원·상품·이벤트·주문·결제 API. JWT를 발급합니다 |
+| `server-chat` | WebSocket 채팅, 도배 차단, 경고·정지, AI 판별 |
+| `domain` | 두 서버가 함께 쓰는 JPA 엔티티와 리포지토리 |
+| `common-jwt` | JWT 발급과 검증 |
+| `common-web` | 공통 응답 형식과 예외 처리 |
+
+<br>
+
+## 3. ERD
+
+```mermaid
+erDiagram
+    user ||--o{ orders : "주문"
+    user ||--o{ payment : "결제"
+    user ||--o{ chat : "작성"
+    product ||--o{ event : "판매"
+    event ||--o{ orders : "선점"
+    orders ||--o{ payment : "결제 시도"
+    chat ||--o{ chat_sanction : "증거"
+
+    user {
+        bigint id PK
+        varchar email UK
+        varchar nickname UK
+        char phone UK
+        varchar role "USER, ADMIN"
+        boolean deleted
+    }
+    product {
+        bigint id PK
+        varchar code UK
+        varchar name
+        int price
+        int stock
+        boolean deleted
+    }
+    event {
+        bigint id PK
+        char event_id UK
+        bigint product_id FK
+        int price
+        int total_stock
+        int remaining_stock
+        datetime open_at
+        datetime close_at
+        varchar status "OPEN, CLOSED"
+        bigint stock_version "낙관적 락"
+    }
+    orders {
+        bigint id PK
+        varchar order_no UK
+        bigint user_id FK
+        bigint event_id FK
+        int quantity
+        int total_price
+        varchar status "PENDING, PAID, EXPIRED"
+        datetime expired_at
+    }
+    payment {
+        bigint id PK
+        varchar payment_id UK
+        varchar transaction_id
+        bigint order_id FK
+        bigint user_id FK
+        varchar payment_status "READY, PAID, FAILED, CANCELLED"
+        int amount
+    }
+    chat {
+        bigint id PK
+        char chat_id UK
+        bigint user_id FK
+        varchar content
+        datetime sent_at
+    }
+    chat_sanction {
+        bigint id PK
+        bigint evidence_id FK "chat.id"
+        varchar sanction_type "WARNING, BAN"
+        varchar reason
+        datetime expires_at
+        datetime revoked_at
+    }
+```
+
+`chat` 테이블에는 모든 채팅이 아니라 **제재 증거로 남긴 채팅만** 저장합니다. 일반 채팅은 Redis에 최근 200개까지 둡니다.
+
+<br>
+
+## 4. 트러블 슈팅
+
+| 주제                                 | 문제 | 해결 | 결과 |
+|------------------------------------|---|---|---|
+| [선착순 재고 동시성](docs/order/README.md) | 재고 5개에 100명이 동시에 주문하면 주문이 **50건** 생겼습니다 | 락 없음 → JVM 락 → DB 락 → Redis 락 → Redis 원자 연산을 같은 테스트로 비교 | DB 락부터는 세 단계 모두 정확히 **5건** |
+
+<br>
+
+## 5. 실행 방법 & API
+
+> JDK 25와 Docker가 필요합니다. 명령은 Bash 기준이고, 루트에서 실행합니다.
+
+<br>
+
+### MySQL과 Redis
+
+```bash
+docker run -d --name kift-mysql -p 127.0.0.1:3306:3306 -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=kift mysql:8.0
+docker compose -f server-chat/compose.yaml up -d
+```
+
+<br>
+
+### server-api
+
+```bash
+./gradlew :server-api:bootRun --args='--kift.order.stock-strategy=conditional-update'
+```
+
+- 재고 방식의 기본값은 문제를 재현하는 `no-lock`입니다. 초과 주문을 막으려면 위처럼 방식을 지정하세요. 다른 방식은 [설정 표](docs/order/README.md#5-방식-선택-프로퍼티)에 있습니다.
+- 개발용 계정이 함께 만들어집니다: `user1@gmail.com`(회원), `admin1@gmail.com`(관리자), 비밀번호는 모두 `asdf1234`입니다.
+<details>
+<summary><b>server-api (8080)</b></summary>
+
+<br>
+
+| 메서드 | 경로 | 설명 | 권한 |
+|---|---|---|---|
+| POST | `/api/v1/auth/signup` | 회원가입 | 모두 |
+| POST | `/api/v1/auth/login` | 로그인, 토큰 발급 | 모두 |
+| GET | `/api/v1/auth/check/email` | 이메일 중복 확인 | 모두 |
+| GET | `/api/v1/auth/check/nickname` | 닉네임 중복 확인 | 모두 |
+| GET | `/api/v1/auth/check/phone` | 전화번호 중복 확인 | 모두 |
+| GET | `/api/v1/users` | 회원 목록 | 관리자 |
+| GET, PUT, DELETE | `/api/v1/users/me` | 내 정보 조회, 수정, 탈퇴 | 회원 |
+| POST | `/api/v1/users/me/password/verify` | 비밀번호 확인 | 회원 |
+| GET, POST | `/api/v1/products` | 상품 목록, 등록 | 관리자 |
+| GET, PUT, DELETE | `/api/v1/products/{code}` | 상품 조회, 수정, 삭제 | 관리자 |
+| POST | `/api/v1/products/{code}/restore` | 삭제한 상품 복구 | 관리자 |
+| GET | `/api/v1/events` | 이벤트 목록 | 모두 |
+| GET | `/api/v1/events/upcoming` | 다음 이벤트 | 모두 |
+| GET | `/api/v1/events/{eventId}/result` | 이벤트 결과 | 회원 |
+| POST | `/api/v1/events` | 이벤트 등록 | 관리자 |
+| GET, PUT, DELETE | `/api/v1/events/{eventId}` | 이벤트 조회, 수정, 삭제 | 관리자 |
+| POST | `/api/v1/orders` | 주문 (재고 선점) | 회원 |
+| GET | `/api/v1/orders` | 내 주문 목록 | 회원 |
+| GET | `/api/v1/orders/{orderNo}` | 내 주문 상세 | 회원 |
+| GET | `/api/v1/orders/{orderNo}/checkout` | 결제 화면 정보 | 회원 |
+| POST | `/api/v1/payments` | 결제 준비 | 회원 |
+| POST | `/api/v1/payments/complete` | 결제 결과 확인 | 회원 |
+| POST | `/api/v1/payments/webhook` | PortOne 웹훅 | 서명 검증 |
+
+</details>
+
+<br>
+
+### server-chat
+
+> server-api가 만든 테이블을 쓰므로 **server-api를 먼저 켜 주세요.**
+
+```bash
+export KIFT_DB_URL=jdbc:mysql://localhost:3306/kift
+export KIFT_DB_USERNAME=root
+export KIFT_DB_PASSWORD=root
+./gradlew :server-chat:bootRun
+```
+<details>
+<summary><b>server-chat (8081)</b></summary>
+
+<br>
+
+**STOMP**
+
+| 구분 | 경로 | 설명 |
+|---|---|---|
+| 연결 | `/ws/chat` | 토큰 없이 연결하면 읽기만 할 수 있습니다 |
+| 전송 | `/app/chat/send` | 채팅 보내기 (회원) |
+| 구독 | `/topic/chat` | 새 채팅 |
+| 구독 | `/topic/chat/events` | 채팅 숨김·가림 알림 |
+| 구독 | `/user/queue/errors` | 내 오류 알림 |
+
+**REST**
+
+| 메서드 | 경로 | 설명 | 권한 |
+|---|---|---|---|
+| GET | `/api/v1/chats` | 최근 채팅 | 모두 |
+| POST | `/api/v1/admin/chats/messages/{chatId}/warnings` | 경고 | 관리자 |
+| POST | `/api/v1/admin/chats/messages/{chatId}/bans` | 정지 | 관리자 |
+| POST | `/api/v1/admin/chats/messages/{chatId}/hide` | 채팅 숨김 | 관리자 |
+| GET | `/api/v1/admin/chats/sanctions` | 제재 목록 | 관리자 |
+| GET | `/api/v1/admin/chats/sanctions/{id}/evidence` | 제재 증거 | 관리자 |
+| POST | `/api/v1/admin/chats/sanctions/{id}/revoke` | 제재 해제 | 관리자 |
+
+</details>
+
+<br>
+
+### 환경 변수
+
+| 이름 | 서버 | 용도 |
+|---|---|---|
+| `KIFT_DB_URL`, `KIFT_DB_USERNAME`, `KIFT_DB_PASSWORD` | server-chat | DB 연결 (필수) |
+| `JWT_SECRET_KEY` | 둘 다 | JWT 서명 키. 두 서버가 같은 값을 써야 합니다. 로컬용 기본값이 있으며, 배포할 때는 반드시 바꿔 주세요 |
+| `PORTONE_API_SECRET` | server-api | 결제 조회와 환불. 없으면 결제 확인만 실패합니다 |
+| `PORTONE_WEBHOOK_SECRET` | server-api | 웹훅 서명 검증 |
+| `CHAT_MODERATION_ENABLED` | server-chat | `true`면 AI 판별을 켭니다 (기본 `false`) |
+| `GMS_BASE_URL`, `GMS_KEY` | server-chat | AI 판별을 켤 때 필요합니다 |
+
+- 루트의 `.env`([예시](.env.example))는 판별 실험(`eval`)만 읽습니다. 서버를 켤 때는 환경 변수로 직접 넣어 주세요.
+
+<br>
+
+### 테스트
+
+```bash
+./gradlew :server-api:test     # 동시성 테스트 포함. Docker 필요
+./gradlew :server-chat:test     # 통합 테스트는 건너뜁니다
+./gradlew :server-chat:eval    # 판별기 실험. 실제 AI를 호출하므로 비용이 듭니다
+```
+
+<br>
+
+## 6. 한계와 다음 단계
+
+- **부하 테스트**: 정확성만 확인했고 방식별 처리량은 아직 재지 않았습니다. [계획](docs/order/benchmark-plan.md)대로 측정한 뒤 대기열이나 Kafka가 필요한지 정할 예정입니다.
+- **Redis 재고 적재**: 4단계 방식은 이벤트가 열리기 전에 재고를 Redis에 넣어야 하는데, 이 작업은 아직 테스트 코드에서만 합니다.
+- **AI 판별 후속 작업**: 의심 채팅을 모아 보고 잘못 가린 채팅을 되돌리는 관리자 기능이 없습니다.
+- **채팅 화면**: 프론트엔드에 아직 없습니다.
