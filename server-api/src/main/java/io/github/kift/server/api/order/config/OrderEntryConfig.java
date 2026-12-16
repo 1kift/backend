@@ -53,7 +53,7 @@ public class OrderEntryConfig {
         }
 
         log.info("주문 진입점: kift.order.entry={} -> {}", entry.value, entry.type.getSimpleName());
-        return target::create;
+        return target::create; //target에 존재하는 create를 실행할 예정
     }
 
     private enum Entry {
@@ -67,7 +67,9 @@ public class OrderEntryConfig {
         REDIS_LUA("redis-lua", RedisLuaOrderFacade.class, "kift.order.redis-stock.enabled=true");
 
         private final String value;
+
         private final Class<? extends OrderCreator> type;
+
         private final String requiredFlag;
 
         Entry(String value, Class<? extends OrderCreator> type, String requiredFlag) {

@@ -24,7 +24,7 @@ public class ChatRedisSubscriber implements MessageListener {
     @Override
     public void onMessage(Message message, byte[] pattern) {
 
-        String body = new String(message.getBody(), StandardCharsets.UTF_8);
+        String body = new String(message.getBody(), StandardCharsets.UTF_8); // 찐 내용
 
         try {
             var payload = jsonMapper.readTree(body);

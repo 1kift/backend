@@ -1,11 +1,11 @@
 chat:
   history:
     max-size: 200
-    fetch-size: 30
+    fetch-size: 30 #최초 접속했을 떄 채팅을 볼 수 있는 갯수
     max-age-hours: 24
   rate-limit:
-    window: 5s
-    max-messages: 10
+    window: 5s # 메시지를 보낼 때마다 직전 5초를 살펴봄
+    max-messages: 10 # 그 시간 동안 한 사람이 보낼 수 있는 최대 개수
   # AI 판별 (docs/chat/04-connect.md). 켜려면 CHAT_MODERATION_ENABLED=true와 GMS_BASE_URL, GMS_KEY가 필요하다.
   moderation:
     enabled: ${CHAT_MODERATION_ENABLED:false}
@@ -21,9 +21,9 @@ spring:
 
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    jdbc-url: ${KIFT_DB_URL}
-    username: ${KIFT_DB_USERNAME}
-    password: ${KIFT_DB_PASSWORD}
+    jdbc-url: jdbc:mysql://localhost:3306/kift
+    username: root
+    password: root
 
   jpa:
     open-in-view: false

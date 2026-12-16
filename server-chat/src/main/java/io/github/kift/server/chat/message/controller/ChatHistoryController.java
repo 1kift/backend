@@ -13,7 +13,7 @@ import java.util.List;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/chats")
-public class ChatHistoryController {
+public class ChatHistoryController { //화면이 시작될때 바로 실행되어서 이전 대화를 가지고 옴
 
     private final ChatHistoryService chatHistoryService;
 

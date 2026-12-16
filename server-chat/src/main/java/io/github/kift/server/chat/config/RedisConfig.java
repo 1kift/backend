@@ -18,7 +18,7 @@ public class RedisConfig {
     @Bean
     public ChannelTopic chatChannelTopic() {
         return new ChannelTopic("chat:broadcast");
-    }
+    } // payment에도 쓸 수 있고 event에도 쓸 수 있다.
 
     // Redis 수신 메시지 순차 처리를 위한 Executor
     @Bean

@@ -27,9 +27,8 @@ public class SynchronizedStockReserver implements StockReserver {
         EventEntity event = eventRepository.findByEventId(eventId)
                 .orElseThrow(() -> new BusinessException(OrderErrorCode.EVENT_NOT_FOUND));
 
-        if (!event.hasStock(quantity)) {
+        if (!event.hasStock(quantity))
             throw new BusinessException(OrderErrorCode.OUT_OF_STOCK);
-        }
 
         event.decreaseStock(quantity);
 
