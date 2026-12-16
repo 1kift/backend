@@ -30,6 +30,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
         // 동일 클라이언트 세션의 메시지 발행 순서 보존
         registry.setPreservePublishOrder(true);
+
     }
 
     // Websocket 접속 주소 설정
