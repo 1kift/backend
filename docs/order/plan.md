@@ -160,6 +160,6 @@
 - 부하 테스트 계획은 `benchmark-plan.md`에 있다. 진행할 때 이 문서부터 읽는다.
 
 ### 이후 단계 공통 고려사항
-- 1인 1개 제한: `(userId, eventId)` 유니크 제약이나 Redis SET을 쓴다.
+- 1인 1개 제한: 계정 기준으로 `(user_id, active_event_id)` 유니크 제약을 쓴다. 자세한 내용은 [one-order-per-user.md](one-order-per-user.md).
 - 결제 실패나 만료 시 재고를 복구한다. `UPDATE orders SET status='EXPIRED' WHERE id=? AND status='PENDING'`이 1을 반환한 쪽만 복구한다. 4단계 방식을 쓰면 Redis 재고도 같이 복구해야 한다.
 - Redis를 쓰는 테스트는 `RedisContainerTestSupport`를 상속하고, 새 Redis 기능도 `kift.order.redis-*.enabled` 같은 조건부 활성화 패턴을 따른다.

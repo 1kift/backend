@@ -8,6 +8,7 @@ import io.github.kift.server.api.order.dto.OrderCreateResponse;
 import io.github.kift.server.api.order.exception.OrderErrorCode;
 import io.github.kift.server.api.order.stock.StockReserver;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -47,7 +48,12 @@ public class OrderService implements OrderCreator {
                 event.getPrice() * ORDER_QUANTITY,
                 now.plusMinutes(ORDER_EXPIRE_MINUTES)
         );
-        orderRepository.save(order);
+        try {
+            // 같은 계정의 유효한 주문이 이미 있으면 유니크 제약에서 걸린다. flush 해서 여기서 잡는다.
+            orderRepository.saveAndFlush(order);
+        } catch (DataIntegrityViolationException e) {
+            throw new BusinessException(OrderErrorCode.ALREADY_ORDERED);
+        }
 
         return OrderCreateResponse.from(order);
     }

@@ -70,7 +70,7 @@ class OrderExpirationServiceTest extends MySqlContainerTestSupport {
         LocalDateTime now = LocalDateTime.now();
         EventEntity event = saveEventWithOneSold(now);
         OrderEntity paid = saveOrder(event, now.minusMinutes(1), true);
-        OrderEntity notYet = saveOrder(event, now.plusMinutes(1), false);
+        OrderEntity notYet = saveOrder(2L, event, now.plusMinutes(1), false);
 
         assertThat(orderExpirationService.expire(paid.getId(), now)).isEmpty();
         assertThat(orderExpirationService.expire(notYet.getId(), now)).isEmpty();
@@ -110,7 +110,12 @@ class OrderExpirationServiceTest extends MySqlContainerTestSupport {
     }
 
     private OrderEntity saveOrder(EventEntity event, LocalDateTime expiredAt, boolean paid) {
-        OrderEntity order = OrderEntity.pending(1L, event.getId(), 1, 1_000, expiredAt);
+        return saveOrder(1L, event, expiredAt, paid);
+    }
+
+    // 같은 계정은 한 이벤트에 유효한 주문을 하나만 가질 수 있어서, 주문이 여러 개면 사용자를 나눈다.
+    private OrderEntity saveOrder(Long userId, EventEntity event, LocalDateTime expiredAt, boolean paid) {
+        OrderEntity order = OrderEntity.pending(userId, event.getId(), 1, 1_000, expiredAt);
         if (paid) {
             order.markPaid();
         }

@@ -41,9 +41,12 @@ public class OrderExpirationService {
             return Optional.empty();
         }
 
+        // 주문 생성은 이벤트 row → 유니크 인덱스(uk_orders_user_active_event) 순으로 잠근다.
+        // 여기서도 이벤트를 먼저 잠가야 만료와 재주문이 겹칠 때 데드락이 나지 않는다. order.expire()보다 앞에 둔다.
+        Optional<EventEntity> event = eventRepository.findForUpdateById(order.getEventId());
+
         order.expire();
 
-        Optional<EventEntity> event = eventRepository.findById(order.getEventId());
         if (event.isEmpty()) {
             // 예외를 던지면 같은 주문이 매 주기 실패를 반복한다. 되돌릴 재고가 없으니 주문만 만료시킨다.
             log.warn("이벤트가 없어 재고 복구 없이 주문만 만료 orderId={} eventId={}", orderId, order.getEventId());

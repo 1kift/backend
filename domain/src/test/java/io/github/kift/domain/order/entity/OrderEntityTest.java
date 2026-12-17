@@ -32,6 +32,19 @@ class OrderEntityTest {
     }
 
     @Test
+    void activeEventId는_유효한_주문에만_있고_만료되면_비워진다() {
+        OrderEntity paid = pendingOrder();
+        assertThat(paid.getActiveEventId()).isEqualTo(paid.getEventId());
+        paid.markPaid();
+        assertThat(paid.getActiveEventId()).isEqualTo(paid.getEventId());
+
+        OrderEntity expired = pendingOrder();
+        expired.expire();
+        assertThat(expired.getActiveEventId()).isNull();
+        assertThat(expired.getEventId()).isEqualTo(1L);
+    }
+
+    @Test
     void PAID_주문은_만료하거나_다시_결제_완료할_수_없다() {
         OrderEntity order = pendingOrder();
         order.markPaid();
