@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * JWT 생성/파싱만 담당한다. (domain 모듈을 모른다)
@@ -20,6 +21,7 @@ import java.util.Map;
  * <pre>
  * 토큰 구조
  *   sub  : 사용자 email
+ *   jti  : 발급 건별 고유 ID
  *   type : "access" | "refresh"  (refresh 토큰으로 API 를 호출하지 못하도록 구분)
  *   name, nickname, role : access 토큰에만 포함
  * </pre>
@@ -56,22 +58,29 @@ public class JWTUtil {
 
     // nickname 은 DB 가 없는 server-chat 이 채팅 작성자 표시에 쓴다.
     public String createAccessToken(String email, String name, String nickname, String role) {
-        return create(email, TYPE_ACCESS, accessExp,
+        Instant now = Instant.now();
+        return create(email, TYPE_ACCESS, now, now.plus(accessExp),
                 Map.of(CLAIM_NAME, name, CLAIM_NICKNAME, nickname, CLAIM_ROLE, role));
     }
 
     public String createRefreshToken(String email) {
-        return create(email, TYPE_REFRESH, refreshExp, Map.of());
+        Instant now = Instant.now();
+        return create(email, TYPE_REFRESH, now, now.plus(refreshExp), Map.of());
     }
 
-    private String create(String email, String type, Duration exp, Map<String, Object> extraClaims) {
-        Instant now = Instant.now();
+    /** 교체 시에는 기존 Refresh Token의 만료 시각을 유지한다. */
+    public String createRefreshToken(String email, Instant expiresAt) {
+        return create(email, TYPE_REFRESH, Instant.now(), expiresAt, Map.of());
+    }
+
+    private String create(String email, String type, Instant issuedAt, Instant expiresAt, Map<String, Object> extraClaims) {
         return Jwts.builder()
                 .claims(extraClaims)
+                .id(UUID.randomUUID().toString()) // 같은 초에 같은 회원에게 발급해도 서로 다른 토큰이다.
                 .subject(email)
                 .claim(CLAIM_TYPE, type)
-                .issuedAt(Date.from(now))
-                .expiration(Date.from(now.plus(exp)))
+                .issuedAt(Date.from(issuedAt))
+                .expiration(Date.from(expiresAt))
                 .signWith(key)
                 .compact();
     }
@@ -83,6 +92,15 @@ public class JWTUtil {
      */
     public Claims parseAccessToken(String token) {
         return parse(token, TYPE_ACCESS);
+    }
+
+    public Claims parseRefreshToken(String token) {
+        Claims claims = parse(token, TYPE_REFRESH);
+        // JJWT는 exp가 있는 경우에만 만료 여부를 검사한다.
+        if (claims.getExpiration() == null) {
+            throw new JwtException("refresh 토큰에 만료 시각이 없습니다.");
+        }
+        return claims;
     }
 
     private Claims parse(String token, String expectedType) {

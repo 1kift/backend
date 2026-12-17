@@ -23,7 +23,8 @@ CREATE TABLE product (
 CREATE TABLE event (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
   event_id CHAR(36) NOT NULL UNIQUE, product_id BIGINT NOT NULL, price INT NOT NULL, total_stock INT NOT NULL,
-  remaining_stock INT NOT NULL, open_at DATETIME(6) NOT NULL, close_at DATETIME(6) NOT NULL, status VARCHAR(20) NOT NULL,
+  remaining_stock INT NOT NULL, stock_version BIGINT NOT NULL DEFAULT 0,
+  open_at DATETIME(6) NOT NULL, close_at DATETIME(6) NOT NULL, status VARCHAR(20) NOT NULL,
   created_at DATETIME(6) NOT NULL, created_by BIGINT NOT NULL, updated_at DATETIME(6) NOT NULL, updated_by BIGINT NOT NULL
 ) ENGINE=InnoDB;
 

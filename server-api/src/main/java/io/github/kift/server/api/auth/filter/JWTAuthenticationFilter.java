@@ -1,17 +1,18 @@
 package io.github.kift.server.api.auth.filter;
 
-import io.github.kift.common.jwt.JWTUtil;
 import io.github.kift.common.web.exception.CommonErrorCode;
 import io.github.kift.common.web.response.ApiResponse;
 import io.github.kift.domain.user.entity.UserEntity;
 import io.github.kift.server.api.auth.dto.LoginRequest;
 import io.github.kift.server.api.auth.exception.SecurityErrorCode;
 import io.github.kift.server.api.auth.handler.SecurityResponseWriter;
+import io.github.kift.server.api.auth.service.AuthTokenService;
 import io.github.kift.server.api.auth.userdetails.CustomUserDetails;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -22,13 +23,13 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.transaction.TransactionException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
-import java.util.Map;
 
 /**
- * POST /api/v1/auth/login 요청(JSON body)을 받아 인증하고 access 토큰을 발급한다.
+ * POST /api/v1/auth/login 요청(JSON body)을 받아 인증하고 access 토큰과 refresh 토큰을 발급한다.
  * 성공/실패 응답 모두 ApiResponse 포맷으로 직접 쓴다. (필터 단계라 GlobalExceptionHandler 가 동작하지 않음)
  */
 @Slf4j
@@ -36,17 +37,17 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
 
     public static final String LOGIN_URL = "/api/v1/auth/login";
 
-    private final JWTUtil jwtUtil;
+    private final AuthTokenService authTokenService;
     private final ObjectMapper objectMapper;
     private final SecurityResponseWriter responseWriter;
 
     public JWTAuthenticationFilter(AuthenticationManager authenticationManager,
-                                   JWTUtil jwtUtil,
+                                   AuthTokenService authTokenService,
                                    ObjectMapper objectMapper,
                                    SecurityResponseWriter responseWriter) {
 
         super(authenticationManager);
-        this.jwtUtil = jwtUtil;
+        this.authTokenService = authTokenService;
         this.objectMapper = objectMapper;
         this.responseWriter = responseWriter;
         // POST 만 이 필터가 처리한다. 다른 메서드는 일반 요청처럼 흘러가서 405 등으로 응답된다.
@@ -84,10 +85,13 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
                                             Authentication authResult) throws IOException {
 
         UserEntity user = ((CustomUserDetails) authResult.getPrincipal()).getUser();
-        String accessToken = jwtUtil.createAccessToken(
-                user.getEmail(), user.getName(), user.getNickname(), user.getRole().name());
-
-        responseWriter.write(response, HttpStatus.OK, ApiResponse.ok(Map.of("accessToken", accessToken)));
+        try {
+            responseWriter.write(response, HttpStatus.OK, ApiResponse.ok(authTokenService.issueOnLogin(user)));
+        } catch (DataAccessException | TransactionException e) {
+            // 로그인 필터는 MVC 예외 처리 바깥에 있다. 저장에 실패한 토큰은 반환하지 않는다.
+            log.error("로그인 토큰 저장 실패 ({})", e.getClass().getSimpleName());
+            responseWriter.writeError(response, CommonErrorCode.INTERNAL_ERROR);
+        }
     }
 
     @Override

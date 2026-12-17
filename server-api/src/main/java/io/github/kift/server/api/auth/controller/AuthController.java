@@ -2,8 +2,11 @@ package io.github.kift.server.api.auth.controller;
 
 import io.github.kift.common.web.response.ApiResponse;
 import io.github.kift.server.api.auth.dto.AvailabilityResponse;
+import io.github.kift.server.api.auth.dto.RefreshTokenRequest;
+import io.github.kift.server.api.auth.dto.ReissueResponse;
 import io.github.kift.server.api.auth.dto.SignupRequest;
 import io.github.kift.server.api.auth.service.AuthService;
+import io.github.kift.server.api.auth.service.AuthTokenService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -27,6 +30,18 @@ import static io.github.kift.server.api.auth.dto.UserFieldRules.*;
 public class AuthController {
 
     private final AuthService authService;
+    private final AuthTokenService authTokenService;
+
+    @PostMapping("/reissue")
+    public ApiResponse<ReissueResponse> reissue(@RequestBody @Valid RefreshTokenRequest request) {
+        return ApiResponse.ok(authTokenService.reissue(request.refreshToken()));
+    }
+
+    @PostMapping("/logout")
+    public ApiResponse<Void> logout(@RequestBody @Valid RefreshTokenRequest request) {
+        authTokenService.logout(request.refreshToken());
+        return ApiResponse.ok();
+    }
 
     @PostMapping("/signup")
     @ResponseStatus(HttpStatus.CREATED)
