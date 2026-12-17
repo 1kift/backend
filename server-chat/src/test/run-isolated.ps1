@@ -28,7 +28,7 @@ try {
         Start-Sleep -Seconds 1
     } while ($true)
 
-    foreach ($file in @('server-chat/src/test/resources/mysql/v4-base.sql', 'database/v4-chat-step1.sql')) {
+    foreach ($file in @('server-chat/src/test/resources/mysql/v4-base.sql', 'database/v4-chat-step1.sql', 'database/v5-auth-refresh.sql')) {
         Get-Content -Raw -LiteralPath $file | & docker exec -i $mysqlId mysql --default-character-set=utf8mb4 kift_v4_test
         if ($LASTEXITCODE -ne 0) { throw "Test fixture failed: $file" }
     }

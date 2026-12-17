@@ -6,6 +6,7 @@ spring:
     jdbc-url: jdbc:mysql://localhost:3306/kift
     username: root
     password: root
+
   # 3단계 Redis 분산 락용 (kift.order.redis-lock.enabled=true일 때만 쓴다). server-chat과 같은 Redis.
   data:
     redis:
@@ -35,6 +36,6 @@ server:
 kift:
   jwt:
     access-exp-min: 10
-    refresh-exp-min: 10
+    refresh-exp-min: 60
     # Base64 로 인코딩된 32바이트(256bit) 이상 키여야 함. server-chat 도 같은 값을 써야 토큰 검증 가능
     secret-key: ${JWT_SECRET_KEY:bqQLOAuUrXT8c6iVcrfqlqQBH45aRATCiu11bhadcVw=}

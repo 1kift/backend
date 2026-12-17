@@ -6,6 +6,7 @@ import io.github.kift.server.api.auth.filter.JWTVerificationFilter;
 import io.github.kift.server.api.auth.handler.JwtAccessDeniedHandler;
 import io.github.kift.server.api.auth.handler.JwtAuthenticationEntryPoint;
 import io.github.kift.server.api.auth.handler.SecurityResponseWriter;
+import io.github.kift.server.api.auth.service.AuthTokenService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -46,13 +47,14 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
                                                    AuthenticationManager authenticationManager,
                                                    UserDetailsService userDetailsService,
+                                                   AuthTokenService authTokenService,
                                                    JWTUtil jwtUtil,
                                                    ObjectMapper objectMapper) {
 
         // 필터는 Bean 으로 등록하지 않는다 (서블릿 필터로 한 번 더 등록되는 것을 막기 위해, JWTVerificationFilter 주석 참고)
         SecurityResponseWriter responseWriter = new SecurityResponseWriter(objectMapper);
         JWTAuthenticationFilter loginFilter =
-                new JWTAuthenticationFilter(authenticationManager, jwtUtil, objectMapper, responseWriter);
+                new JWTAuthenticationFilter(authenticationManager, authTokenService, objectMapper, responseWriter);
         JWTVerificationFilter verificationFilter = new JWTVerificationFilter(jwtUtil, userDetailsService);
 
         // securityMatcher 를 걸지 않는다: 모든 경로가 이 체인을 타고, 명시적으로 허용한 경로 외에는 인증이 필요하다.

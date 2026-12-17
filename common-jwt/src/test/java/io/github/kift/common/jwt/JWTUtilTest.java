@@ -44,6 +44,27 @@ class JWTUtilTest {
     }
 
     @Test
+    void refresh_검증은_로그인_회원의_이메일을_반환하고_access는_거부한다() {
+        String refresh = jwtUtil.createRefreshToken("user@kift.io");
+        String access = jwtUtil.createAccessToken("user@kift.io", "홍길동", "길동", "USER");
+
+        assertThat(jwtUtil.parseRefreshToken(refresh).getSubject()).isEqualTo("user@kift.io");
+        assertThatThrownBy(() -> jwtUtil.parseRefreshToken(access)).isInstanceOf(JwtException.class);
+    }
+
+    @Test
+    void 만료시각이나_회원정보가_없는_refresh는_거부한다() {
+        var key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(SECRET));
+        String noExpiration = Jwts.builder().subject("user@kift.io")
+                .claim(JWTUtil.CLAIM_TYPE, JWTUtil.TYPE_REFRESH).signWith(key).compact();
+        String noSubject = Jwts.builder().expiration(Date.from(Instant.now().plusSeconds(60)))
+                .claim(JWTUtil.CLAIM_TYPE, JWTUtil.TYPE_REFRESH).signWith(key).compact();
+
+        assertThatThrownBy(() -> jwtUtil.parseRefreshToken(noExpiration)).isInstanceOf(JwtException.class);
+        assertThatThrownBy(() -> jwtUtil.parseRefreshToken(noSubject)).isInstanceOf(JwtException.class);
+    }
+
+    @Test
     void 다른_키로_서명한_토큰은_거부한다() {
         JWTUtil other = new JWTUtil(new JwtProperties(30, 60, OTHER_SECRET));
         String forged = other.createAccessToken("user@kift.io", "홍길동", "길동", "ADMIN");
