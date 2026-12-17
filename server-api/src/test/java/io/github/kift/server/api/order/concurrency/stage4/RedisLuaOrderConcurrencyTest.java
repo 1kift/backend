@@ -104,6 +104,22 @@ class RedisLuaOrderConcurrencyTest extends RedisContainerTestSupport {
     }
 
     @Test
+    @DisplayName("같은 계정이 동시에 여러 번 요청해도 주문은 1건이고 Redis와 DB 재고가 같다")
+    void one_order_per_user_with_redis_lua() throws InterruptedException {
+        EventEntity event = saveEvent(LocalDateTime.now().minusMinutes(1));
+        stockService.load(eventId);
+
+        ConcurrencyRunner.Result result = ConcurrencyRunner.run(REQUESTS, i -> orderFacade.create(1L, eventId));
+
+        log.info("[RedisLua 같은 계정] {} | 보상={}", result, orderFacade.restoreCount());
+        assertThat(result.success()).isEqualTo(1);
+        assertThat(result.failures().keySet()).isSubsetOf("ALREADY_ORDERED", "OUT_OF_STOCK");
+        assertThat(orderRepository.count()).isEqualTo(1);
+        assertThat(eventRepository.findById(event.getId()).orElseThrow().getRemainingStock()).isEqualTo(STOCK - 1);
+        assertThat(stockService.get(eventId)).isEqualTo(STOCK - 1);
+    }
+
+    @Test
     @DisplayName("Redis에 재고를 적재하지 않으면 STOCK_NOT_LOADED로 실패하고 키를 만들지 않는다")
     void fail_when_stock_not_loaded() throws InterruptedException {
         // given: 적재하지 않음

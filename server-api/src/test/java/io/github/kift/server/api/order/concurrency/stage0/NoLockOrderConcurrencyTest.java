@@ -43,6 +43,23 @@ class NoLockOrderConcurrencyTest extends MySqlContainerTestSupport {
     }
 
     @Test
+    @DisplayName("락이 없어도 같은 계정의 동시 요청은 유니크 제약이 막아 주문이 1건이다")
+    void one_order_per_user_without_lock() throws InterruptedException {
+        LocalDateTime now = LocalDateTime.now();
+        EventEntity event = eventRepository.save(
+                EventEntity.create(1L, 1_000, STOCK, now.minusMinutes(1), now.plusHours(1)));
+
+        ConcurrencyRunner.Result result = ConcurrencyRunner.run(REQUESTS,
+                i -> orderService.create(1L, event.getEventId()));
+
+        log.info("[NoLock 같은 계정] {}", result);
+        assertThat(result.success()).isEqualTo(1);
+        assertThat(result.failures()).containsOnlyKeys("ALREADY_ORDERED");
+        assertThat(orderRepository.count()).isEqualTo(1);
+        assertThat(eventRepository.findById(event.getId()).orElseThrow().getRemainingStock()).isEqualTo(STOCK - 1);
+    }
+
+    @Test
     @DisplayName("재고 5개에 100명이 동시에 구매하면, 락이 없어서 재고보다 많은 주문이 생기거나 차감이 유실된다")
     void oversell_without_lock() throws InterruptedException {
         // given: 이미 시작한 이벤트, 재고 5개

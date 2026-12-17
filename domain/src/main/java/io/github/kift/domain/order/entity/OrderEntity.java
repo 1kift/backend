@@ -14,6 +14,9 @@ import java.util.UUID;
         @Index(name = "idx_orders_status_expired_at", columnList = "status, expired_at"),
         @Index(name = "idx_orders_user_created", columnList = "user_id, created_at"),
         @Index(name = "idx_orders_event_status", columnList = "event_id, status")
+}, uniqueConstraints = {
+        // 계정 하나는 이벤트 하나에 유효한 주문을 1건만 갖는다 (docs/order/one-order-per-user.md)
+        @UniqueConstraint(name = "uk_orders_user_active_event", columnNames = {"user_id", "active_event_id"})
 })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -31,6 +34,11 @@ public class OrderEntity extends BaseEntity {
 
     @Column(nullable = false)
     private Long eventId;
+
+    // 유효한 주문(PENDING, PAID)이면 eventId와 같고, 만료되면 null이다.
+    // 유니크 제약은 null끼리 중복으로 보지 않으므로 만료된 뒤에는 다시 주문할 수 있다.
+    @Column(nullable = true)
+    private Long activeEventId;
 
     @Column(nullable = false)
     private int quantity;
@@ -50,6 +58,7 @@ public class OrderEntity extends BaseEntity {
         order.orderNo = UUID.randomUUID().toString();
         order.userId = userId;
         order.eventId = eventId;
+        order.activeEventId = eventId;
         order.quantity = quantity;
         order.totalPrice = totalPrice;
         order.status = OrderStatus.PENDING;
@@ -66,6 +75,7 @@ public class OrderEntity extends BaseEntity {
     public void expire() {
         requirePending("만료");
         this.status = OrderStatus.EXPIRED;
+        this.activeEventId = null;
     }
 
     private void requirePending(String action) {

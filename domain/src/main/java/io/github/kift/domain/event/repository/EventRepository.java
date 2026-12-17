@@ -28,6 +28,11 @@ public interface EventRepository extends JpaRepository<EventEntity, Long> {
     @Query("SELECT e FROM EventEntity e WHERE e.eventId = :eventId")
     Optional<EventEntity> findForUpdateByEventId(@Param("eventId") String eventId);
 
+    // 주문 만료 처리가 주문을 바꾸기 전에 이벤트 row부터 잠글 때 쓴다 (락 순서를 주문 생성과 맞춘다).
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT e FROM EventEntity e WHERE e.id = :id")
+    Optional<EventEntity> findForUpdateById(@Param("id") Long id);
+
     /**
      * 낙관적 락: 읽었을 때의 버전이 그대로일 때만 계산한 재고 값을 쓴다 (compare-and-set).
      * 반환값이 0이면 그 사이에 다른 트랜잭션이 재고를 바꾼 것이다.

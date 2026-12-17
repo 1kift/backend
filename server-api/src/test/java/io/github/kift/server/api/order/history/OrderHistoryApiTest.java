@@ -32,15 +32,14 @@ class OrderHistoryApiTest extends ApiTest {
     @Autowired EventRepository events;
     @Autowired ProductRepository products;
 
-    private EventEntity event;
+    private ProductEntity product;
+    private EventEntity event; // 마지막 주문의 이벤트
 
     // DatabaseCleanup은 주문과 결제만 비운다. 상품 code는 unique라서 테스트마다 새 코드로 만든다.
     @BeforeEach
-    void givenEvent() {
+    void givenProduct() {
         String code = "H-" + UUID.randomUUID().toString().substring(0, 8);
-        ProductEntity product = products.save(ProductEntity.create(code, "커피 기프티콘", 5_000, 10));
-        LocalDateTime now = LocalDateTime.now();
-        event = events.save(EventEntity.create(product.getId(), 1_000, 5, now.minusMinutes(10), now.plusHours(1)));
+        product = products.save(ProductEntity.create(code, "커피 기프티콘", 5_000, 10));
     }
 
     @Test
@@ -224,7 +223,10 @@ class OrderHistoryApiTest extends ApiTest {
                 .body(path + ".payable", equalTo(payable));
     }
 
+    // 같은 계정은 한 이벤트에 유효한 주문을 하나만 가질 수 있어서 주문마다 새 이벤트를 만든다.
     private OrderEntity givenOrder(Long userId, LocalDateTime expiredAt) {
+        LocalDateTime now = LocalDateTime.now();
+        event = events.save(EventEntity.create(product.getId(), 1_000, 5, now.minusMinutes(10), now.plusHours(1)));
         return orders.save(OrderEntity.pending(userId, event.getId(), 1, 1_000, expiredAt));
     }
 
