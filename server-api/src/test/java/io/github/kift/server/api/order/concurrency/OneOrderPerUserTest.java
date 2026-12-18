@@ -100,6 +100,24 @@ class OneOrderPerUserTest extends MySqlContainerTestSupport {
     }
 
     @Test
+    @DisplayName("사전 조회는 유효한 주문이 있을 때만 true이고, 만료되거나 다른 이벤트·계정이면 false다")
+    void exists_active_order_only_for_pending_or_paid() {
+        EventEntity event = saveEvent();
+        EventEntity other = saveEvent();
+        assertThat(orderRepository.existsActiveOrder(USER_ID, event.getEventId())).isFalse();
+
+        orderService.create(USER_ID, event.getEventId());
+        assertThat(orderRepository.existsActiveOrder(USER_ID, event.getEventId())).isTrue();
+        assertThat(orderRepository.existsActiveOrder(USER_ID, other.getEventId())).isFalse();
+        assertThat(orderRepository.existsActiveOrder(USER_ID + 1, event.getEventId())).isFalse();
+        assertThat(orderRepository.existsActiveOrder(USER_ID, "no-such-event")).isFalse();
+
+        OrderEntity pending = pendingOrdersOf(event).getFirst();
+        orderExpirationService.expire(pending.getId(), pending.getExpiredAt().plusSeconds(1));
+        assertThat(orderRepository.existsActiveOrder(USER_ID, event.getEventId())).isFalse();
+    }
+
+    @Test
     @DisplayName("같은 계정이라도 다른 이벤트에는 주문할 수 있다")
     void can_order_other_event() {
         orderService.create(USER_ID, saveEvent().getEventId());

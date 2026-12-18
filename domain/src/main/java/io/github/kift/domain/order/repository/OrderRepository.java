@@ -28,6 +28,19 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long>  {
     // 이벤트 결과의 당첨자 (락 없음). 주문 생성 순 = 재고 선점에 먼저 성공한 순서.
     List<OrderEntity> findByEventIdAndStatusOrderByCreatedAtAscIdAsc(Long eventId, OrderStatus status);
 
+    /**
+     * 이 계정이 이 이벤트에 유효한 주문(PENDING, PAID)을 이미 갖고 있는지 본다. 락 없이 읽는다.
+     * 재고를 줄이기 전에 중복 요청을 싸게 걸러내는 용도이고, 동시 요청까지 막는 것은 유니크 제약(uk_orders_user_active_event)이다.
+     * orders의 (user_id, active_event_id) 유니크 인덱스와 event.event_id 유니크 인덱스만 탄다.
+     */
+    @Query("""
+            SELECT CASE WHEN COUNT(o) > 0 THEN true ELSE false END
+              FROM OrderEntity o
+             WHERE o.userId = :userId
+               AND o.activeEventId = (SELECT e.id FROM EventEntity e WHERE e.eventId = :eventId)
+            """)
+    boolean existsActiveOrder(@Param("userId") Long userId, @Param("eventId") String eventId);
+
     // 만료 스케줄러가 처리할 주문 id. 락 없이 조회하고, 주문마다 findForUpdateById로 다시 확인한다.
     @Query("""
             SELECT o.id FROM OrderEntity o

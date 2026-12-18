@@ -16,11 +16,14 @@ import java.util.UUID;
         @Index(name = "idx_orders_event_status", columnList = "event_id, status")
 }, uniqueConstraints = {
         // 계정 하나는 이벤트 하나에 유효한 주문을 1건만 갖는다 (docs/order/one-order-per-user.md)
-        @UniqueConstraint(name = "uk_orders_user_active_event", columnNames = {"user_id", "active_event_id"})
+        @UniqueConstraint(name = OrderEntity.UK_USER_ACTIVE_EVENT, columnNames = {"user_id", "active_event_id"})
 })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class OrderEntity extends BaseEntity {
+
+    // 중복 주문 예외를 다른 무결성 오류와 구분할 때 이 이름으로 확인한다 (OrderService).
+    public static final String UK_USER_ACTIVE_EVENT = "uk_orders_user_active_event";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

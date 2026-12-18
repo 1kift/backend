@@ -8,6 +8,7 @@ import io.github.kift.server.api.order.dto.OrderCreateResponse;
 import io.github.kift.server.api.order.exception.OrderErrorCode;
 import io.github.kift.server.api.order.stock.StockReserver;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,9 +53,31 @@ public class OrderService implements OrderCreator {
             // 같은 계정의 유효한 주문이 이미 있으면 유니크 제약에서 걸린다. flush 해서 여기서 잡는다.
             orderRepository.saveAndFlush(order);
         } catch (DataIntegrityViolationException e) {
+            // 다른 무결성 오류(NOT NULL, orderNo 충돌 등)까지 409로 바꾸면 진짜 버그가 가려진다. 그대로 던진다.
+            if (!isActiveOrderDuplicate(e)) {
+                throw e;
+            }
             throw new BusinessException(OrderErrorCode.ALREADY_ORDERED);
         }
 
         return OrderCreateResponse.from(order);
+    }
+
+    /**
+     * 위반한 제약이 uk_orders_user_active_event인지 본다.
+     * MySQL은 제약 이름 앞에 테이블 이름을 붙여 알려 주므로("orders.uk_orders_user_active_event") 뒷부분으로 비교한다.
+     */
+    static boolean isActiveOrderDuplicate(DataIntegrityViolationException e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException violation) {
+                String name = violation.getConstraintName();
+                if (name == null) {
+                    return false;
+                }
+                String unqualified = name.substring(name.lastIndexOf('.') + 1);
+                return unqualified.equalsIgnoreCase(OrderEntity.UK_USER_ACTIVE_EVENT);
+            }
+        }
+        return false;
     }
 }

@@ -7,6 +7,7 @@ import io.github.kift.server.api.order.facade.RedisLuaOrderFacade;
 import io.github.kift.server.api.order.facade.RedissonLockOrderFacade;
 import io.github.kift.server.api.order.facade.ReentrantLockOrderFacade;
 import io.github.kift.server.api.order.facade.SynchronizedOrderFacade;
+import io.github.kift.server.api.order.service.AlreadyOrderedChecker;
 import io.github.kift.server.api.order.service.OrderCreator;
 import io.github.kift.server.api.order.service.OrderService;
 import org.slf4j.Logger;
@@ -32,6 +33,9 @@ import java.util.stream.Collectors;
  * OrderService/Facade 타입 주입 후보가 늘고, 이미 프록시인 객체가 빈 후처리를 한 번 더 거친다.
  * 위임 객체는 OrderCreator 타입만 갖고 어노테이션도 없어서 그런 일이 없다. 트랜잭션은 위임받은 빈(프록시)에서 그대로 걸린다.
  *
+ * <p>위임 객체는 위임하기 전에 AlreadyOrderedChecker로 이미 주문한 계정을 거른다. 모든 진입점에 공통이라 여기 둔다.
+ * Facade나 OrderService를 직접 부르는 테스트는 이 확인을 거치지 않고, 유니크 제약만으로 막힌다.
+ *
  * <p>OrderCreator 구현 빈이 여러 개라서 @Primary로 컨트롤러 주입 대상을 정한다.
  */
 @Configuration
@@ -43,7 +47,8 @@ public class OrderEntryConfig {
     @Primary
     public OrderCreator orderEntry(
             @Value("${kift.order.entry:service}") String entryValue,
-            ApplicationContext context
+            ApplicationContext context,
+            AlreadyOrderedChecker alreadyOrderedChecker
     ) {
         Entry entry = Entry.of(entryValue);
         OrderCreator target = context.getBeanProvider(entry.type).getIfAvailable();
@@ -53,7 +58,11 @@ public class OrderEntryConfig {
         }
 
         log.info("주문 진입점: kift.order.entry={} -> {}", entry.value, entry.type.getSimpleName());
-        return target::create; //target에 존재하는 create를 실행할 예정
+        // 어떤 구현이든 락·Redis·DB 재고를 건드리기 전에 이미 주문한 계정을 먼저 거른다.
+        return (userId, eventId) -> {
+            alreadyOrderedChecker.check(userId, eventId);
+            return target.create(userId, eventId);
+        };
     }
 
     private enum Entry {

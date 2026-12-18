@@ -70,14 +70,75 @@
 <br>
 
 ```
+orderEntry (OrderEntryConfig, 트랜잭션 밖)
+  ⓪ 사전 조회 ── 유효한 주문 있음 → ALREADY_ORDERED (409), 락·Redis·재고를 건드리지 않음
+  └ 선택한 Facade 또는 OrderService
+
 OrderService.create()   @Transactional
   ① 재고 차감
   ② 판매 기간 확인
-  ③ 주문 INSERT ── 유니크 위반 → ALREADY_ORDERED (409), ①의 재고 차감도 롤백
+  ③ 주문 INSERT ── uk_orders_user_active_event 위반 → ALREADY_ORDERED (409), ①의 재고 차감도 롤백
+                    다른 무결성 오류 → 그대로 던짐 (500)
 ```
 
 - 모든 Facade가 `OrderService.create()`를 거치므로 Facade는 바꾸지 않는다.
 - 4단계 Redis 재고는 기존 보상 코드가 되돌린다.
+- ⓪ 사전 조회와 ③의 제약 이름 확인은 처음 구현 뒤에 보완했다. 아래 3-1에 정리했다.
+
+<br>
+
+### 3-1. 보완: 사전 조회와 제약 이름 확인
+
+#### 왜 추가했나
+
+| 문제 | 무슨 일이 생기나 |
+|---|---|
+| 중복 요청도 **재고를 먼저 줄인 뒤에** 걸러진다 | 처음 구현은 ① 재고 차감 → ③ INSERT 순서라, 이미 주문한 사람의 요청도 재고를 줄였다가 유니크 제약에서 롤백된다. |
+| └ DB 재고 전략 | 중복 요청도 인기 이벤트 row 락을 잡는다. 매크로로 연타하는 한 명 때문에 정상 사용자가 그 락을 기다린다. |
+| └ Redis 재고 전략 | 중복 요청이 보상 전까지 Redis 재고를 차지한다. 다른 사람은 품절 응답을 받고 떠날 수 있다 (공정성 문제). |
+| 모든 무결성 오류를 `ALREADY_ORDERED`로 바꾼다 | NOT NULL, `orderNo` 충돌 같은 다른 오류까지 "이미 참여한 이벤트"(409)로 보여서 진짜 버그가 가려진다. |
+
+<br>
+
+#### 무엇을 했나
+
+| 보완 | 내용 |
+|---|---|
+| ⓪ 사전 조회 | `AlreadyOrderedChecker`가 락 없는 조회(`OrderRepository.existsActiveOrder`) 한 번으로 이미 주문한 계정을 돌려보낸다. 락·Redis·DB 재고를 건드리지 않는다. |
+| ③ 제약 이름 확인 | `uk_orders_user_active_event` 위반만 409로 바꾸고, 다른 무결성 오류는 그대로 던진다. MySQL은 `orders.uk_orders_user_active_event`처럼 테이블 이름을 붙여 알려 주므로 마지막 `.` 뒤로 비교한다. |
+
+- ⓪은 원자적이지 않다. 첫 주문이 커밋되기 **전에 동시에** 들어온 요청은 통과하고, 그런 요청은 ③의 유니크 제약이 막는다.
+- 즉 ⓪은 "이미 주문한 뒤 다시 누르는" 요청을 싸게 거르는 **1차 방어선**이고, 최종 보장은 여전히 유니크 제약이다.
+
+<br>
+
+#### ⓪을 `OrderService.create()` 안이 아니라 진입점(`orderEntry`)에 둔 이유
+
+```
+컨트롤러
+  └ orderEntry (OrderEntryConfig)      ← ⓪ 여기
+      └ Facade
+          ├ 락 획득 / Redis 재고 차감      ← 비싼 작업
+          └ OrderService.create()  @Transactional
+```
+
+- **핵심 이유: 비싼 작업보다 앞에서 걸러야 의미가 있다.** `OrderService.create()`는 Facade 안쪽에서 불리므로, 거기에 두면 락 Facade는 이미 락을 잡았고 Redis Facade는 이미 Redis 재고를 줄인 뒤다.
+- 진입점에 두면 어떤 Facade를 고르든 그 앞에서 한 번만 돌고, Facade 8개를 고칠 필요도 없다.
+- 부수적인 이유: 트랜잭션 안에서 사전 조회를 먼저 하면 REPEATABLE READ 스냅샷이 그 시점에 찍혀, 뒤의 일반 `SELECT`가 조금 더 오래된 값을 본다.
+  - `FOR UPDATE`나 `UPDATE`로 최신 값을 읽는 비관적 락, 조건부 UPDATE, Redis 전략은 영향이 없다.
+  - 일반 `SELECT` 뒤 버전을 비교하는 낙관적 락만 충돌과 재시도가 약간 늘 수 있다. 차이가 몇 ms라 실제 영향은 작다.
+
+<br>
+
+#### 테스트에서 주의할 점
+
+| 호출하는 쪽 | 부르는 객체 | ⓪ 사전 조회 |
+|---|---|:---:|
+| 실제 HTTP 요청 (`OrderController`) | `OrderCreator` → `@Primary`인 `orderEntry` | ✅ |
+| 대부분의 동시성 테스트 | Facade나 `OrderService`를 직접 호출 | ❌ |
+
+- ⓪은 `orderEntry` 위임 객체 안에만 있다. Facade나 `OrderService`를 직접 부르면 ⓪ 없이 ③의 유니크 제약만으로 막힌다. 중복 주문은 생기지 않지만, 재고를 줄였다가 롤백하는 처음 방식 그대로다.
+- 그래서 5절의 Redis Lua 같은 계정 테스트에서 품절 응답이 많이 나온 결과는 ⓪이 없는 경우다. ⓪까지 확인하려면 `OrderCreator`(`orderEntry`)를 주입해서 부른다 (`RedisLuaOrderConcurrencyTest.reorder_rejected_before_redis_through_entry`).
 
 <br>
 
@@ -144,8 +205,11 @@ id=7 | 철수 | 이벤트1 | PENDING      (철수, 이벤트1) → id=7
 | 같은 계정으로 다른 이벤트 주문 | 성공 | ✅ |
 | 만료 처리 1건과 재주문 7건을 동시에 반복 | 데드락 없음, 유효 주문 최대 1건 | ✅ 50회 반복, 데드락 0건 |
 | Redis Lua에서 같은 계정 동시 요청 | 주문 1건, Redis와 DB 재고 일치 | ✅ 성공 1, 두 재고 모두 4 |
+| 진입점(`orderEntry`)으로 주문 후 재주문 10번 (Redis Lua) | 사전 조회에서 거절, Redis 재고를 건드리지 않음 | ✅ `ALREADY_ORDERED` 10, 보상 0건 |
+| 사전 조회 쿼리 | 유효한 주문일 때만 true, 만료·다른 이벤트·다른 계정이면 false | ✅ |
+| 다른 제약 위반 | `ALREADY_ORDERED`로 바꾸지 않음 | ✅ (DB 없는 단위 테스트) |
 
-- 테스트 코드: `OneOrderPerUserTest`, `NoLockOrderConcurrencyTest`, `RedisLuaOrderConcurrencyTest`
+- 테스트 코드: `OneOrderPerUserTest`, `NoLockOrderConcurrencyTest`, `RedisLuaOrderConcurrencyTest`, `OrderServiceDuplicateTest`, `OrderEntryConfigTest`
 - 서버를 띄워 같은 계정의 토큰 2개로 동시에 주문했을 때도 하나는 201, 하나는 409 `ALREADY_ORDERED`였다. 만료된 뒤 다시 주문하니 201이었다.
 
 <br>
@@ -154,5 +218,8 @@ id=7 | 철수 | 이벤트1 | PENDING      (철수, 이벤트1) → id=7
 
 - 한 사람이 여러 계정으로 참여하는 것은 막지 못한다. 휴대폰 본인인증이 필요하다.
 - 만료 스케줄러가 30초마다 돌아서, 1분이 지나도 처리되기 전까지는 `ALREADY_ORDERED`가 나온다.
-- 재고를 먼저 확인하므로, 품절이면 이미 주문한 사람도 `OUT_OF_STOCK`을 받는다.
-- 4단계 Redis 방식에서는 중복 요청도 보상 전까지 Redis 재고를 잠깐 차지한다. 초과 판매는 없지만 그 사이 다른 사람이 품절 응답을 받을 수 있다. 위 Redis Lua 테스트에서도 재고가 4개 남았는데 95건이 `OUT_OF_STOCK`을 받았다.
+- 첫 주문이 커밋되기 전에 **동시에** 들어온 중복 요청은 사전 조회를 통과하므로, 그 요청들은 여전히 재고를 먼저 확인한다.
+  - 그 사이 품절이면 이미 주문한 사람도 `OUT_OF_STOCK`을 받을 수 있다.
+  - 4단계 Redis 방식에서는 그 요청들이 보상 전까지 Redis 재고를 잠깐 차지한다. 위 Redis Lua 테스트(Facade를 바로 호출해 사전 조회 없음)에서 재고가 4개 남았는데 95건이 `OUT_OF_STOCK`을 받은 것이 이 경우다.
+  - 이것까지 막으려면 Lua 스크립트 안에서 참여자 SET을 확인하고 차감해야 한다.
+- 첫 주문이 커밋된 뒤의 재요청은 사전 조회에서 바로 `ALREADY_ORDERED`로 끝나고 재고와 Redis를 건드리지 않는다.
