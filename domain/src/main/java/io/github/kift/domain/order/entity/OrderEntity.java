@@ -38,8 +38,9 @@ public class OrderEntity extends BaseEntity {
     @Column(nullable = false)
     private Long eventId;
 
-    // 유효한 주문(PENDING, PAID)이면 eventId와 같고, 만료되면 null이다.
+    // 유효한 주문(status.isActive())이면 eventId와 같고, 아니면 null이다.
     // 유니크 제약은 null끼리 중복으로 보지 않으므로 만료된 뒤에는 다시 주문할 수 있다.
+    // status에서 계산되는 값이라 직접 바꾸지 않는다. 상태는 changeStatus로만 바꾼다.
     @Column(nullable = true)
     private Long activeEventId;
 
@@ -61,24 +62,32 @@ public class OrderEntity extends BaseEntity {
         order.orderNo = UUID.randomUUID().toString();
         order.userId = userId;
         order.eventId = eventId;
-        order.activeEventId = eventId;
         order.quantity = quantity;
         order.totalPrice = totalPrice;
-        order.status = OrderStatus.PENDING;
         order.expiredAt = expiredAt;
+        order.changeStatus(OrderStatus.PENDING);
         return order;
     }
 
     public void markPaid() {
         requirePending("결제 완료");
-        this.status = OrderStatus.PAID;
+        changeStatus(OrderStatus.PAID);
     }
 
     // 결제하지 않은 채 만료 시각이 지난 주문. 재고 복구는 호출한 쪽(만료 스케줄러)이 한다.
     public void expire() {
         requirePending("만료");
-        this.status = OrderStatus.EXPIRED;
-        this.activeEventId = null;
+        changeStatus(OrderStatus.EXPIRED);
+    }
+
+    /**
+     * 상태를 바꾸는 유일한 곳. activeEventId를 상태에 맞춰 같이 바꾼다.
+     * 상태마다 activeEventId를 따로 챙기면, 새 상태(취소, 환불 등)를 추가할 때 빠뜨려
+     * 그 계정이 그 이벤트에 영원히 다시 주문하지 못하게 될 수 있다.
+     */
+    private void changeStatus(OrderStatus next) {
+        this.status = next;
+        this.activeEventId = next.isActive() ? eventId : null;
     }
 
     private void requirePending(String action) {
