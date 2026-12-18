@@ -55,6 +55,6 @@ public class OrderExpirationService {
 
         // flushAutomatically로 위의 EXPIRED 변경을 먼저 내보낸 뒤 UPDATE한다.
         eventRepository.restoreStock(order.getEventId(), order.getQuantity());
-        return Optional.of(new RestoredStock(event.get().getEventId(), order.getQuantity()));
+        return Optional.of(new RestoredStock(event.get().getEventId(), order.getUserId(), order.getQuantity()));
     }
 }

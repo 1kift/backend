@@ -34,7 +34,7 @@ public class RedisDecrOrderFacade extends RedisStockOrderFacade {
     }
 
     @Override
-    protected void reserveInRedis(String eventId, int quantity) {
+    protected void reserveInRedis(Long userId, String eventId, int quantity) {
         if (!stockService.exists(eventId)) {
             throw new BusinessException(OrderErrorCode.STOCK_NOT_LOADED);
         }

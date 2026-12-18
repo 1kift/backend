@@ -40,18 +40,23 @@ public abstract class RedisStockOrderFacade implements OrderCreator {
     public OrderCreateResponse create(Long userId, String eventId) {
         int quantity = OrderService.ORDER_QUANTITY;
 
-        reserveInRedis(eventId, quantity);              // 실패하면 여기서 예외 (DB에 가지 않음)
+        reserveInRedis(userId, eventId, quantity);              // 실패하면 여기서 예외 (DB에 가지 않음)
         try {
             return orderService.create(userId, eventId);
         } catch (RuntimeException e) {
-            stockService.increment(eventId, quantity);  // DB가 롤백됐으니 Redis도 되돌린다
+            releaseInRedis(userId, eventId, quantity, e);       // DB가 롤백됐으니 Redis도 되돌린다
             restoreCount.incrementAndGet();
             throw e;
         }
     }
 
     /** Redis 재고를 quantity만큼 줄인다. 줄이지 못하면 BusinessException을 던지고, 아무것도 바꾸지 않은 상태여야 한다. */
-    protected abstract void reserveInRedis(String eventId, int quantity);
+    protected abstract void reserveInRedis(Long userId, String eventId, int quantity);
+
+    /** reserveInRedis가 바꾼 것을 되돌린다 (보상). cause는 DB 트랜잭션이 실패한 이유다. 기본은 재고만 되돌린다. */
+    protected void releaseInRedis(Long userId, String eventId, int quantity, RuntimeException cause) {
+        stockService.increment(eventId, quantity);
+    }
 
     public long restoreCount() {
         return restoreCount.get();

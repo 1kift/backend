@@ -98,6 +98,7 @@ return redis.call('decrby', KEYS[1], ARGV[1])
 
 - Redis는 스크립트를 실행하는 동안 **다른 명령을 끼워 넣지 않는다.** 확인과 차감이 원자적이다.
 - 재고가 부족하면 값을 바꾸지 않는다. 음수가 되는 일이 없다.
+- 💡 지금 스크립트는 같은 계정의 중복 요청도 함께 거른다 (참여자 SET 확인 후 차감). 계정당 이벤트 1회 제한을 붙이면서 추가했다. 자세한 내용은 [one-order-per-user.md](one-order-per-user.md) 3-3.
 
 <br>
 
@@ -257,7 +258,7 @@ Redis 차감과 DB 트랜잭션은 **하나의 트랜잭션이 아니다.** DB�
 
 | 파일 | 역할 |
 |---|---|
-| `order/redis/RedisStockService` | Redis 재고 적재(`load`), DECRBY/INCRBY, Lua 차감 |
+| `order/redis/RedisStockService` | Redis 재고 적재(`load`), DECRBY/INCRBY, Lua 차감, 참여자 SET (`tryReserveByLua`, `release`) |
 | `order/facade/RedisStockOrderFacade` | 공통 흐름: Redis 차감 → 주문 → 실패 시 보상 |
 | `order/facade/RedisDecrOrderFacade` | ① DECR + 음수 되돌림 |
 | `order/facade/RedisLuaOrderFacade` | ② Lua 스크립트 |
