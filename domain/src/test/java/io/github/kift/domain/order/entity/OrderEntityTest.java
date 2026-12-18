@@ -3,6 +3,7 @@ package io.github.kift.domain.order.entity;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
+import java.util.Arrays;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -42,6 +43,13 @@ class OrderEntityTest {
         expired.expire();
         assertThat(expired.getActiveEventId()).isNull();
         assertThat(expired.getEventId()).isEqualTo(1L);
+    }
+
+    @Test
+    void 유효한_주문_상태는_PENDING과_PAID뿐이다() {
+        // 상태를 추가하면 여기서 실패한다. 그 상태가 이벤트 참여 자리를 차지하는지(다시 주문을 막는지) 정하고 고친다.
+        assertThat(Arrays.stream(OrderStatus.values()).filter(OrderStatus::isActive))
+                .containsExactlyInAnyOrder(OrderStatus.PENDING, OrderStatus.PAID);
     }
 
     @Test
