@@ -139,6 +139,60 @@ OrderService.create()   @Transactional
 
 - ⓪은 `orderEntry` 위임 객체 안에만 있다. Facade나 `OrderService`를 직접 부르면 ⓪ 없이 ③의 유니크 제약만으로 막힌다. 중복 주문은 생기지 않지만, 재고를 줄였다가 롤백하는 처음 방식 그대로다.
 - 그래서 5절의 Redis Lua 같은 계정 테스트에서 품절 응답이 많이 나온 결과는 ⓪이 없는 경우다. ⓪까지 확인하려면 `OrderCreator`(`orderEntry`)를 주입해서 부른다 (`RedisLuaOrderConcurrencyTest.reorder_rejected_before_redis_through_entry`).
+- 3-2의 409 응답 정보도 `orderEntry`에서 붙이므로, 직접 부르면 정보 없는 `BusinessException(ALREADY_ORDERED)`를 받는다.
+
+<br>
+
+### 3-2. 보완: 409 응답에 기존 주문 정보
+
+#### 왜 추가했나
+
+- PC1에서 주문만 하고 PC2에서 다시 누르면 "이미 참여한 이벤트입니다"만 나왔다.
+- 그 주문이 아직 **결제 대기**라면 사용자가 실제로 원하는 건 결제를 이어서 하는 것인데, 응답만으로는 어떤 주문인지 알 수 없어 마이페이지에서 찾아야 했다.
+- 결제 기한(1분)은 지났지만 만료 스케줄러가 아직 처리하지 않은 주문(최대 30초)도 같은 메시지라, "다시 시도하면 된다"는 걸 알 수 없었다.
+
+<br>
+
+#### 응답
+
+코드는 `ALREADY_ORDERED`(409) 그대로이고, `data`에 기존 주문 정보를 넣고 메시지를 상태에 맞게 바꾼다.
+
+```json
+{
+  "success": false,
+  "data": {
+    "orderNo": "3f2a...",
+    "displayStatus": "AWAITING_PAYMENT",
+    "payable": true,
+    "expiredAt": "2026-12-18T18:01:00"
+  },
+  "error": { "code": "ALREADY_ORDERED", "message": "결제를 기다리는 주문이 있습니다. 결제를 이어서 진행해 주세요.", "errors": [] }
+}
+```
+
+| `displayStatus` | 뜻 | 메시지 | 프론트 동작 |
+|---|---|---|---|
+| `AWAITING_PAYMENT` | 결제 기한 전 | 결제를 기다리는 주문이 있습니다. 결제를 이어서 진행해 주세요. | `orderNo`로 주문 확인 화면(`GET /api/v1/orders/{orderNo}/checkout`)으로 보낸다 |
+| `PAID` | 이미 구매함 | 이미 참여한 이벤트입니다. | 주문 상세로 보낸다 |
+| `EXPIRED` | 기한이 지났지만 아직 만료 처리 전 | 이전 주문의 결제 기한이 지나 만료 처리 중입니다. 잠시 후 다시 시도해 주세요. | 잠시 뒤 다시 주문하게 한다 |
+
+- `displayStatus`와 `payable`은 주문 내역 화면과 같은 기준(`OrderHistoryView`)으로 계산한다. 결제 내역은 읽지 않는다.
+
+<br>
+
+#### 어디서 붙이나
+
+```
+orderEntry
+  ⓪ 사전 조회 ── 유효한 주문 있음 → 그 주문 정보로 AlreadyOrderedException
+  └ Facade / OrderService
+       ③ 유니크 제약 위반 → 정보 없는 ALREADY_ORDERED (트랜잭션 롤백)
+  ← 정보 없는 ALREADY_ORDERED가 올라오면 다시 조회해서 정보를 붙인다
+```
+
+- ③에서는 정보를 붙이지 않는다. 트랜잭션 안에서 조회하면 REPEATABLE READ 스냅샷 때문에, 방금 다른 요청이 커밋한 주문이 안 보일 수 있다. 롤백이 끝난 뒤 `orderEntry`에서 새로 조회해야 보인다.
+- 다시 조회했는데 그 사이 주문이 만료돼 없으면, 정보 없이 원래 응답을 그대로 보낸다.
+- 응답은 `OrderExceptionHandler`가 만든다. 공통 `GlobalExceptionHandler`보다 먼저 잡도록 우선순위를 높였고, `data`를 담을 수 있게 `ApiResponse.fail(data, error)`를 추가했다.
 
 <br>
 
@@ -206,10 +260,12 @@ id=7 | 철수 | 이벤트1 | PENDING      (철수, 이벤트1) → id=7
 | 만료 처리 1건과 재주문 7건을 동시에 반복 | 데드락 없음, 유효 주문 최대 1건 | ✅ 50회 반복, 데드락 0건 |
 | Redis Lua에서 같은 계정 동시 요청 | 주문 1건, Redis와 DB 재고 일치 | ✅ 성공 1, 두 재고 모두 4 |
 | 진입점(`orderEntry`)으로 주문 후 재주문 10번 (Redis Lua) | 사전 조회에서 거절, Redis 재고를 건드리지 않음 | ✅ `ALREADY_ORDERED` 10, 보상 0건 |
-| 사전 조회 쿼리 | 유효한 주문일 때만 true, 만료·다른 이벤트·다른 계정이면 false | ✅ |
+| 사전 조회 쿼리 | 유효한 주문만 찾음, 만료·다른 이벤트·다른 계정이면 없음 | ✅ |
 | 다른 제약 위반 | `ALREADY_ORDERED`로 바꾸지 않음 | ✅ (DB 없는 단위 테스트) |
+| HTTP로 재주문: 결제 대기 / 결제 완료 / 기한 지남 | 409와 기존 주문의 `orderNo`, `displayStatus`, `payable`, 상태별 메시지 | ✅ |
+| 진입점으로 같은 계정 30건 동시 요청 | 실패한 요청 모두 기존 주문 정보를 받음 | ✅ 실패 29건 모두 같은 `orderNo` (확인해 보니 그중 15건은 유니크 제약 경로) |
 
-- 테스트 코드: `OneOrderPerUserTest`, `NoLockOrderConcurrencyTest`, `RedisLuaOrderConcurrencyTest`, `OrderServiceDuplicateTest`, `OrderEntryConfigTest`
+- 테스트 코드: `OneOrderPerUserTest`, `NoLockOrderConcurrencyTest`, `RedisLuaOrderConcurrencyTest`, `OrderServiceDuplicateTest`, `OrderEntryConfigTest`, `AlreadyOrderedApiTest`
 - 서버를 띄워 같은 계정의 토큰 2개로 동시에 주문했을 때도 하나는 201, 하나는 409 `ALREADY_ORDERED`였다. 만료된 뒤 다시 주문하니 201이었다.
 
 <br>
@@ -217,7 +273,7 @@ id=7 | 철수 | 이벤트1 | PENDING      (철수, 이벤트1) → id=7
 ## 6. 남은 한계
 
 - 한 사람이 여러 계정으로 참여하는 것은 막지 못한다. 휴대폰 본인인증이 필요하다.
-- 만료 스케줄러가 30초마다 돌아서, 1분이 지나도 처리되기 전까지는 `ALREADY_ORDERED`가 나온다.
+- 만료 스케줄러가 30초마다 돌아서, 1분이 지나도 처리되기 전까지는 `ALREADY_ORDERED`가 나온다. 이때 응답의 `displayStatus`는 `EXPIRED`이고 잠시 후 다시 시도하라고 안내한다 (3-2).
 - 첫 주문이 커밋되기 전에 **동시에** 들어온 중복 요청은 사전 조회를 통과하므로, 그 요청들은 여전히 재고를 먼저 확인한다.
   - 그 사이 품절이면 이미 주문한 사람도 `OUT_OF_STOCK`을 받을 수 있다.
   - 4단계 Redis 방식에서는 그 요청들이 보상 전까지 Redis 재고를 잠깐 차지한다. 위 Redis Lua 테스트(Facade를 바로 호출해 사전 조회 없음)에서 재고가 4개 남았는데 95건이 `OUT_OF_STOCK`을 받은 것이 이 경우다.

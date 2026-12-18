@@ -29,17 +29,17 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long>  {
     List<OrderEntity> findByEventIdAndStatusOrderByCreatedAtAscIdAsc(Long eventId, OrderStatus status);
 
     /**
-     * 이 계정이 이 이벤트에 유효한 주문(PENDING, PAID)을 이미 갖고 있는지 본다. 락 없이 읽는다.
-     * 재고를 줄이기 전에 중복 요청을 싸게 걸러내는 용도이고, 동시 요청까지 막는 것은 유니크 제약(uk_orders_user_active_event)이다.
-     * orders의 (user_id, active_event_id) 유니크 인덱스와 event.event_id 유니크 인덱스만 탄다.
+     * 이 계정이 이 이벤트에 갖고 있는 유효한 주문(PENDING, PAID). 유니크 제약 때문에 많아야 1건이다. 락 없이 읽는다.
+     * 재고를 줄이기 전에 중복 요청을 싸게 걸러내고, 409 응답에 기존 주문 정보를 붙이는 데 쓴다.
+     * 동시 요청까지 막는 것은 유니크 제약(uk_orders_user_active_event)이다.
+     * orders의 (user_id, active_event_id) 유니크 인덱스와 event.event_id 유니크 인덱스를 탄다.
      */
     @Query("""
-            SELECT CASE WHEN COUNT(o) > 0 THEN true ELSE false END
-              FROM OrderEntity o
+            SELECT o FROM OrderEntity o
              WHERE o.userId = :userId
                AND o.activeEventId = (SELECT e.id FROM EventEntity e WHERE e.eventId = :eventId)
             """)
-    boolean existsActiveOrder(@Param("userId") Long userId, @Param("eventId") String eventId);
+    Optional<OrderEntity> findActiveOrder(@Param("userId") Long userId, @Param("eventId") String eventId);
 
     // 만료 스케줄러가 처리할 주문 id. 락 없이 조회하고, 주문마다 findForUpdateById로 다시 확인한다.
     @Query("""

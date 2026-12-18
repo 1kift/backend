@@ -8,8 +8,10 @@ import io.github.kift.domain.order.entity.OrderStatus;
 import io.github.kift.domain.order.repository.OrderRepository;
 import io.github.kift.server.api.order.concurrency.support.ConcurrencyRunner;
 import io.github.kift.server.api.order.concurrency.support.MySqlContainerTestSupport;
+import io.github.kift.server.api.order.exception.AlreadyOrderedException;
 import io.github.kift.server.api.order.exception.OrderErrorCode;
 import io.github.kift.server.api.order.expire.OrderExpirationService;
+import io.github.kift.server.api.order.service.OrderCreator;
 import io.github.kift.server.api.order.service.OrderService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -21,6 +23,9 @@ import org.springframework.test.context.TestPropertySource;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -40,6 +45,7 @@ class OneOrderPerUserTest extends MySqlContainerTestSupport {
     private static final int STOCK = 5;
 
     @Autowired OrderService orderService;
+    @Autowired OrderCreator orderEntry; // @Primary: 사전 조회 + 기존 주문 정보를 붙이는 진입점
     @Autowired OrderExpirationService orderExpirationService;
     @Autowired EventRepository eventRepository;
     @Autowired OrderRepository orderRepository;
@@ -100,21 +106,45 @@ class OneOrderPerUserTest extends MySqlContainerTestSupport {
     }
 
     @Test
-    @DisplayName("사전 조회는 유효한 주문이 있을 때만 true이고, 만료되거나 다른 이벤트·계정이면 false다")
-    void exists_active_order_only_for_pending_or_paid() {
+    @DisplayName("사전 조회는 유효한 주문만 찾고, 만료되거나 다른 이벤트·계정이면 찾지 않는다")
+    void find_active_order_only_for_pending_or_paid() {
         EventEntity event = saveEvent();
         EventEntity other = saveEvent();
-        assertThat(orderRepository.existsActiveOrder(USER_ID, event.getEventId())).isFalse();
+        assertThat(orderRepository.findActiveOrder(USER_ID, event.getEventId())).isEmpty();
 
         orderService.create(USER_ID, event.getEventId());
-        assertThat(orderRepository.existsActiveOrder(USER_ID, event.getEventId())).isTrue();
-        assertThat(orderRepository.existsActiveOrder(USER_ID, other.getEventId())).isFalse();
-        assertThat(orderRepository.existsActiveOrder(USER_ID + 1, event.getEventId())).isFalse();
-        assertThat(orderRepository.existsActiveOrder(USER_ID, "no-such-event")).isFalse();
-
         OrderEntity pending = pendingOrdersOf(event).getFirst();
+        assertThat(orderRepository.findActiveOrder(USER_ID, event.getEventId()))
+                .get().extracting(OrderEntity::getId).isEqualTo(pending.getId());
+        assertThat(orderRepository.findActiveOrder(USER_ID, other.getEventId())).isEmpty();
+        assertThat(orderRepository.findActiveOrder(USER_ID + 1, event.getEventId())).isEmpty();
+        assertThat(orderRepository.findActiveOrder(USER_ID, "no-such-event")).isEmpty();
+
         orderExpirationService.expire(pending.getId(), pending.getExpiredAt().plusSeconds(1));
-        assertThat(orderRepository.existsActiveOrder(USER_ID, event.getEventId())).isFalse();
+        assertThat(orderRepository.findActiveOrder(USER_ID, event.getEventId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("진입점으로 동시에 요청하면 유니크 제약에 걸린 요청도 기존 주문 정보를 담아 실패한다")
+    void concurrent_duplicates_through_entry_carry_existing_order() throws InterruptedException {
+        EventEntity event = saveEvent();
+        Map<String, AtomicInteger> orderNos = new ConcurrentHashMap<>();
+
+        ConcurrencyRunner.Result result = ConcurrencyRunner.run(30, i -> {
+            try {
+                orderEntry.create(USER_ID, event.getEventId());
+            } catch (AlreadyOrderedException e) {
+                orderNos.computeIfAbsent(e.getExistingOrder().orderNo(), k -> new AtomicInteger()).incrementAndGet();
+                throw e;
+            }
+        });
+
+        log.info("[진입점 같은 계정 동시 요청] {}", result);
+        assertThat(result.success()).isEqualTo(1);
+        // 사전 조회에서 걸렸든 유니크 제약에서 걸렸든, 실패한 요청은 모두 기존 주문 정보를 받는다.
+        String created = orderRepository.findAll().getFirst().getOrderNo();
+        assertThat(orderNos).containsOnlyKeys(created);
+        assertThat(orderNos.get(created).get()).isEqualTo(result.failureCount());
     }
 
     @Test

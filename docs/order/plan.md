@@ -78,7 +78,7 @@
   - 재고 필드는 `totalStock`과 `remainingStock`이다.
   - `stockVersion`(2단계): 낙관적 락 전용 일반 컬럼. **JPA `@Version`이 아니다.** `@Version`을 쓰면 dirty checking에 버전 검사가 들어가 0·1단계 재현이 깨지므로 쓰지 않기로 했다 (사용자 결정).
   - 외부 식별자는 `eventId`(UUID 문자열)이고, PK는 `id`(Long)다.
-- `OrderErrorCode`: `EVENT_NOT_FOUND`(404), `EVENT_NOT_OPEN`(409), `OUT_OF_STOCK`(409), `ORDER_LOCK_TIMEOUT`(503, 1단계 추가), `ORDER_RETRY_EXHAUSTED`(503, 2단계 추가), `STOCK_NOT_LOADED`(503, 4단계 추가)
+- `OrderErrorCode`: `EVENT_NOT_FOUND`(404), `EVENT_NOT_OPEN`(409), `ALREADY_ORDERED`(409, 기존 주문 정보를 `data`로 내려 줌, `one-order-per-user.md`), `OUT_OF_STOCK`(409), `ORDER_LOCK_TIMEOUT`(503, 1단계 추가), `ORDER_RETRY_EXHAUSTED`(503, 2단계 추가), `STOCK_NOT_LOADED`(503, 4단계 추가)
 - `EventRepository`
   - `findForUpdateByEventId`: `PESSIMISTIC_WRITE`. 이벤트 수정/삭제와 2단계 비관적 락이 같이 쓴다.
   - `updateStockIfVersionMatches(id, version, newStock)`, `decreaseStockIfAvailable(eventId, qty)`: 2단계. `@Modifying(clearAutomatically = true)` 벌크 UPDATE라 감사 필드가 갱신되지 않는다.

@@ -59,9 +59,14 @@ public class OrderEntryConfig {
 
         log.info("주문 진입점: kift.order.entry={} -> {}", entry.value, entry.type.getSimpleName());
         // 어떤 구현이든 락·Redis·DB 재고를 건드리기 전에 이미 주문한 계정을 먼저 거른다.
+        // 사전 조회를 통과했다가 유니크 제약에 걸린 동시 요청은, 롤백이 끝난 뒤 기존 주문 정보를 붙여 다시 던진다.
         return (userId, eventId) -> {
             alreadyOrderedChecker.check(userId, eventId);
-            return target.create(userId, eventId);
+            try {
+                return target.create(userId, eventId);
+            } catch (RuntimeException e) {
+                throw alreadyOrderedChecker.withExistingOrder(e, userId, eventId);
+            }
         };
     }
 
