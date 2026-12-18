@@ -141,7 +141,7 @@ OrderService.create()   @Transactional
 | 대부분의 동시성 테스트 | Facade나 `OrderService`를 직접 호출 | ❌ |
 
 - ⓪은 `orderEntry` 위임 객체 안에만 있다. Facade나 `OrderService`를 직접 부르면 ⓪ 없이 ③의 유니크 제약만으로 막힌다. 중복 주문은 생기지 않지만, 재고를 줄였다가 롤백하는 처음 방식 그대로다.
-- 그래서 5절의 Redis Lua 같은 계정 테스트에서 품절 응답이 많이 나온 결과는 ⓪이 없는 경우다. ⓪까지 확인하려면 `OrderCreator`(`orderEntry`)를 주입해서 부른다 (`RedisLuaOrderConcurrencyTest.reorder_rejected_before_redis_through_entry`).
+- 그래서 Facade를 직접 부르는 테스트의 결과는 ⓪이 없는 경우다. ⓪까지 확인하려면 `OrderCreator`(`orderEntry`)를 주입해서 부른다 (`RedisLuaOrderConcurrencyTest.reorder_rejected_before_redis_through_entry`).
 - 3-2의 409 응답 정보도 `orderEntry`에서 붙이므로, 직접 부르면 정보 없는 `BusinessException(ALREADY_ORDERED)`를 받는다.
 
 <br>
@@ -196,6 +196,50 @@ orderEntry
 - ③에서는 정보를 붙이지 않는다. 트랜잭션 안에서 조회하면 REPEATABLE READ 스냅샷 때문에, 방금 다른 요청이 커밋한 주문이 안 보일 수 있다. 롤백이 끝난 뒤 `orderEntry`에서 새로 조회해야 보인다.
 - 다시 조회했는데 그 사이 주문이 만료돼 없으면, 정보 없이 원래 응답을 그대로 보낸다.
 - 응답은 `OrderExceptionHandler`가 만든다. 공통 `GlobalExceptionHandler`보다 먼저 잡도록 우선순위를 높였고, `data`를 담을 수 있게 `ApiResponse.fail(data, error)`를 추가했다.
+
+<br>
+
+### 3-3. 보완: Redis 참여자 SET (4단계 Lua 방식)
+
+#### 왜 추가했나
+
+- 같은 계정이 **첫 주문이 커밋되기 전에 동시에** 여러 번 누르면, 그 요청들은 ⓪ 사전 조회를 모두 통과한다 (아직 DB에 주문이 없다).
+- 4단계 Redis 방식에서는 그 요청들이 모두 Redis 재고를 먼저 줄이고, DB 유니크 제약에서 걸린 뒤에야 보상으로 되돌린다.
+- 중복 주문은 생기지 않지만, 줄였다가 되돌리는 사이 재고가 실제보다 적게 보여 **다른 사람이 재고가 남았는데도 품절 응답을 받는다.**
+  - 같은 계정 100건 동시 요청 테스트에서 재고가 4개 남았는데 95건이 `OUT_OF_STOCK`을 받았다.
+  - 오픈 시각에 매크로로 연타하는 한 명 때문에 정상 사용자가 "품절"을 보고 떠날 수 있다.
+
+<br>
+
+#### 무엇을 했나
+
+이벤트마다 Redis에 참여자 SET(`event:participants:{eventId}`)을 두고, Lua 스크립트가 재고 차감과 같이 확인한다.
+
+```
+Lua 예약 (tryReserveByLua, Redis 안에서 한 번에)
+  1. 재고 키가 없다          → STOCK_NOT_LOADED
+  2. 참여자 SET에 있다       → ALREADY_ORDERED   (재고 안 건드림)
+  3. 재고가 부족하다         → OUT_OF_STOCK
+  4. 재고 -1, 참여자 SET에 추가
+```
+
+- Redis는 스크립트를 실행하는 동안 다른 명령을 끼워 넣지 않는다. 같은 계정 요청이 동시에 와도 첫 요청만 재고를 줄이고 나머지는 재고를 건드리지 않는다.
+- 참여자를 재고보다 먼저 본다. 이미 주문한 계정은 품절이어도 `OUT_OF_STOCK`이 아니라 `ALREADY_ORDERED`를 받는다.
+- 최종 보장은 여전히 DB 유니크 제약이다. 참여자 SET은 Redis 재고를 지키기 위한 앞단 확인이다.
+
+<br>
+
+#### 참여자를 빼는 곳
+
+| 경우 | 하는 일 | 코드 |
+|---|---|---|
+| 적재 (`load`) | 재고를 덮어쓰고, 참여자 SET을 **DB의 유효한 주문 기준으로 다시 채운다** | `RedisStockService.load` |
+| DB 트랜잭션 실패 (보상) | 참여자에서 빼고 재고를 되돌린다 (`release`) | `RedisLuaOrderFacade.releaseInRedis` |
+| └ 실패 이유가 `ALREADY_ORDERED` | 재고만 되돌리고 **참여자로 남긴다.** DB에 유효한 주문이 있다는 뜻이라, SET이 DB와 어긋나 있던 것을 바로잡는다. 다음 요청부터는 Redis에서 막힌다. | 같은 곳 |
+| 주문 만료 | 만료가 DB에 커밋된 뒤 참여자에서 빼고 재고를 되돌린다. 빼지 않으면 만료 후 재주문이 막힌다. | `OrderExpirationScheduler` |
+
+- 1단계 DECR 방식(`RedisDecrOrderFacade`)에는 넣지 않았다. DECR은 "확인 → 차감"이 원자적이지 않은 단계를 보여 주려고 둔 방식이라, 참여자 확인도 원자적으로 할 수 없다.
+- 스크립트 하나가 재고 키와 참여자 키를 함께 다룬다. Redis Cluster로 옮기면 두 키가 같은 슬롯에 있도록 해시 태그(예: `event:{eventId}:stock`)로 이름을 바꿔야 한다. 지금은 단일 노드다.
 
 <br>
 
@@ -261,14 +305,18 @@ id=7 | 철수 | 이벤트1 | PENDING      (철수, 이벤트1) → id=7
 | 만료 후 재주문 | 성공 | ✅ |
 | 같은 계정으로 다른 이벤트 주문 | 성공 | ✅ |
 | 만료 처리 1건과 재주문 7건을 동시에 반복 | 데드락 없음, 유효 주문 최대 1건 | ✅ 50회 반복, 데드락 0건 |
-| Redis Lua에서 같은 계정 동시 요청 | 주문 1건, Redis와 DB 재고 일치 | ✅ 성공 1, 두 재고 모두 4 |
+| Redis Lua에서 같은 계정 100건 동시 요청 | 주문 1건, Redis와 DB 재고 일치, 나머지는 재고를 건드리지 않음 | ✅ 성공 1, `ALREADY_ORDERED` 99, 보상 0건, 두 재고 모두 4 (참여자 SET 전에는 `OUT_OF_STOCK` 95건이 섞였다) |
+| Redis Lua에서 품절 뒤 이미 참여한 계정이 재주문 | `OUT_OF_STOCK`이 아니라 `ALREADY_ORDERED` | ✅ |
+| Redis 적재 | 참여자 SET을 DB의 유효한 주문 기준으로 다시 채움 (만료된 주문의 계정은 빠짐) | ✅ |
+| 참여자 SET이 DB와 어긋난 상태에서 주문 | 첫 요청은 DB가 거절하고 재고만 되돌린 뒤 참여자로 남김, 다음 요청은 Redis에서 거절 | ✅ 보상 1건에서 늘지 않음 |
+| 만료 후 Redis Lua로 재주문 | 만료 때 참여자에서 빠져 재주문 성공 | ✅ |
 | 진입점(`orderEntry`)으로 주문 후 재주문 10번 (Redis Lua) | 사전 조회에서 거절, Redis 재고를 건드리지 않음 | ✅ `ALREADY_ORDERED` 10, 보상 0건 |
 | 사전 조회 쿼리 | 유효한 주문만 찾음, 만료·다른 이벤트·다른 계정이면 없음 | ✅ |
 | 다른 제약 위반 | `ALREADY_ORDERED`로 바꾸지 않음 | ✅ (DB 없는 단위 테스트) |
 | HTTP로 재주문: 결제 대기 / 결제 완료 / 기한 지남 | 409와 기존 주문의 `orderNo`, `displayStatus`, `payable`, 상태별 메시지 | ✅ |
 | 진입점으로 같은 계정 30건 동시 요청 | 실패한 요청 모두 기존 주문 정보를 받음 | ✅ 실패 29건 모두 같은 `orderNo` (확인해 보니 그중 15건은 유니크 제약 경로) |
 
-- 테스트 코드: `OneOrderPerUserTest`, `NoLockOrderConcurrencyTest`, `RedisLuaOrderConcurrencyTest`, `OrderServiceDuplicateTest`, `OrderEntryConfigTest`, `AlreadyOrderedApiTest`
+- 테스트 코드: `OneOrderPerUserTest`, `NoLockOrderConcurrencyTest`, `RedisLuaOrderConcurrencyTest`, `OrderServiceDuplicateTest`, `OrderEntryConfigTest`, `AlreadyOrderedApiTest`, `OrderExpirationRedisTest`
 - 서버를 띄워 같은 계정의 토큰 2개로 동시에 주문했을 때도 하나는 201, 하나는 409 `ALREADY_ORDERED`였다. 만료된 뒤 다시 주문하니 201이었다.
 
 <br>
@@ -277,8 +325,11 @@ id=7 | 철수 | 이벤트1 | PENDING      (철수, 이벤트1) → id=7
 
 - 한 사람이 여러 계정으로 참여하는 것은 막지 못한다. 휴대폰 본인인증이 필요하다.
 - 만료 스케줄러가 30초마다 돌아서, 1분이 지나도 처리되기 전까지는 `ALREADY_ORDERED`가 나온다. 이때 응답의 `displayStatus`는 `EXPIRED`이고 잠시 후 다시 시도하라고 안내한다 (3-2).
-- 첫 주문이 커밋되기 전에 **동시에** 들어온 중복 요청은 사전 조회를 통과하므로, 그 요청들은 여전히 재고를 먼저 확인한다.
-  - 그 사이 품절이면 이미 주문한 사람도 `OUT_OF_STOCK`을 받을 수 있다.
-  - 4단계 Redis 방식에서는 그 요청들이 보상 전까지 Redis 재고를 잠깐 차지한다. 위 Redis Lua 테스트(Facade를 바로 호출해 사전 조회 없음)에서 재고가 4개 남았는데 95건이 `OUT_OF_STOCK`을 받은 것이 이 경우다.
-  - 이것까지 막으려면 Lua 스크립트 안에서 참여자 SET을 확인하고 차감해야 한다.
+- 첫 주문이 커밋되기 전에 **동시에** 들어온 중복 요청은 사전 조회를 통과한다.
+  - 4단계 Redis Lua 방식은 참여자 SET이 Redis에서 막는다 (3-3).
+  - DB 재고 방식에서는 그 요청들이 여전히 재고를 먼저 확인한다. 그 사이 품절이면 이미 주문한 사람도 `OUT_OF_STOCK`을 받을 수 있다. 다만 DB 방식은 이벤트 row 락을 잠깐 기다리게 할 뿐 다른 사람의 재고를 차지하지는 않는다.
 - 첫 주문이 커밋된 뒤의 재요청은 사전 조회에서 바로 `ALREADY_ORDERED`로 끝나고 재고와 Redis를 건드리지 않는다.
+- Redis 참여자 SET도 Redis 재고와 같은 방식으로 DB와 어긋날 수 있다.
+  - Redis 예약 뒤 DB 커밋 전에 서버가 죽으면, 재고가 줄어든 채로 남고 그 계정도 참여자로 남는다. 그 계정은 다시 적재(`load`)하기 전까지 그 이벤트에 주문할 수 없다.
+  - 만료가 DB에 커밋된 뒤 참여자에서 빼기 전의 아주 짧은 사이에 재주문하면 `ALREADY_ORDERED`를 받는다. 다시 누르면 된다.
+  - Redis 복구가 실패하면(네트워크 오류 등) 만료된 계정이 참여자로 남는다. 이 경우도 다시 적재하면 DB 기준으로 맞춰진다.

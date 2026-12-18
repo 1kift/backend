@@ -43,7 +43,7 @@ class OrderExpirationServiceTest extends MySqlContainerTestSupport {
 
         Optional<RestoredStock> restored = orderExpirationService.expire(order.getId(), now);
 
-        assertThat(restored).contains(new RestoredStock(event.getEventId(), 1));
+        assertThat(restored).contains(new RestoredStock(event.getEventId(), 1L, 1));
         assertThat(statusOf(order)).isEqualTo(OrderStatus.EXPIRED);
         EventEntity after = eventRepository.findById(event.getId()).orElseThrow();
         assertThat(after.getRemainingStock()).isEqualTo(STOCK);

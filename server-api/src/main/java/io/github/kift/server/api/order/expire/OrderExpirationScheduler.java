@@ -20,7 +20,7 @@ import java.util.Optional;
  *
  * <p>kift.order.expiration.enabled=false면 빈이 등록되지 않는다 (테스트에서 끈다).
  * 서버 여러 대에서 각각 돌아도 OrderExpirationService의 row 락과 상태 확인으로 한 번만 처리된다.
- * 4단계 Redis 재고(kift.order.redis-stock.enabled=true)를 쓰면 DB 커밋 뒤 Redis 재고도 되돌린다.
+ * 4단계 Redis 재고(kift.order.redis-stock.enabled=true)를 쓰면 DB 커밋 뒤 Redis 재고도 되돌리고 참여자 SET에서 뺀다.
  */
 @Component
 @RequiredArgsConstructor
@@ -64,16 +64,18 @@ public class OrderExpirationScheduler {
 
     /**
      * DB는 이미 되돌렸으므로 다시 시도하지 않는다. 실패하면 Redis 재고가 DB보다 적어져 덜 파는 쪽으로 어긋난다.
+     * 참여자 SET에서도 빠지지 않아, 이 계정은 load()로 다시 적재하기 전까지 같은 이벤트에 재주문할 수 없다.
      */
     private void restoreRedisStock(RestoredStock restored) {
         redisStockService.ifAvailable(stockService -> {
             try {
-                long result = stockService.incrementIfLoaded(restored.eventId(), restored.quantity());
+                // 참여자 SET에서도 빼야 이 계정이 같은 이벤트에 다시 주문할 수 있다.
+                long result = stockService.release(restored.eventId(), restored.userId(), restored.quantity());
                 if (result == RedisStockService.NOT_LOADED) {
                     log.warn("Redis 재고가 적재되지 않아 복구하지 않음 eventId={}", restored.eventId());
                 }
             } catch (Exception e) {
-                log.warn("Redis 재고 복구 실패 eventId={} quantity={}", restored.eventId(), restored.quantity(), e);
+                log.warn("Redis 재고 복구 실패 eventId={} userId={} quantity={}", restored.eventId(), restored.userId(), restored.quantity(), e);
             }
         });
     }

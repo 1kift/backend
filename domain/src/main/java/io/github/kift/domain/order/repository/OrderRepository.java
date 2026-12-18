@@ -41,6 +41,11 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long>  {
             """)
     Optional<OrderEntity> findActiveOrder(@Param("userId") Long userId, @Param("eventId") String eventId);
 
+    // 이 이벤트에 유효한 주문(PENDING, PAID)을 가진 계정. Redis 참여자 SET을 DB 기준으로 다시 채울 때 쓴다 (락 없음).
+    // event_id로 시작하는 idx_orders_event_status 인덱스를 탄다.
+    @Query("SELECT o.userId FROM OrderEntity o WHERE o.eventId = :eventId AND o.activeEventId IS NOT NULL")
+    List<Long> findUserIdsWithActiveOrder(@Param("eventId") Long eventId);
+
     // 만료 스케줄러가 처리할 주문 id. 락 없이 조회하고, 주문마다 findForUpdateById로 다시 확인한다.
     @Query("""
             SELECT o.id FROM OrderEntity o

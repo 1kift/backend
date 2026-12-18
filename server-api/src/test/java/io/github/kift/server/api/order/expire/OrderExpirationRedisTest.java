@@ -6,6 +6,7 @@ import io.github.kift.domain.order.entity.OrderEntity;
 import io.github.kift.domain.order.entity.OrderStatus;
 import io.github.kift.domain.order.repository.OrderRepository;
 import io.github.kift.server.api.order.concurrency.support.RedisContainerTestSupport;
+import io.github.kift.server.api.order.facade.RedisLuaOrderFacade;
 import io.github.kift.server.api.order.redis.RedisStockService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,6 +32,7 @@ class OrderExpirationRedisTest extends RedisContainerTestSupport {
     @Autowired OrderExpirationService orderExpirationService;
     @Autowired ObjectProvider<RedisStockService> redisStockServiceProvider;
     @Autowired RedisStockService stockService;
+    @Autowired RedisLuaOrderFacade orderFacade;
     @Autowired EventRepository eventRepository;
     @Autowired OrderRepository orderRepository;
 
@@ -60,13 +62,28 @@ class OrderExpirationRedisTest extends RedisContainerTestSupport {
     @Test
     @DisplayName("Redis에 재고가 적재돼 있으면 만료 시 Redis 재고도 되돌린다")
     void restores_redis_stock_when_loaded() {
-        stockService.load(event.getEventId());   // DB 남은 재고 4를 Redis에 복사
+        stockService.load(event.getEventId());   // DB 남은 재고 4를 Redis에 복사, 주문한 계정 1은 참여자로
+        assertThat(stockService.isParticipant(event.getEventId(), 1L)).isTrue();
 
         scheduler.expireOverdueOrders();
 
         assertThat(stockService.get(event.getEventId())).isEqualTo((long) STOCK);
+        assertThat(stockService.isParticipant(event.getEventId(), 1L)).as("만료되면 참여 자리도 반납한다").isFalse();
         assertThat(eventRepository.findById(event.getId()).orElseThrow().getRemainingStock()).isEqualTo(STOCK);
         assertThat(orderRepository.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.EXPIRED);
+    }
+
+    @Test
+    @DisplayName("만료된 계정은 Redis Lua 방식으로 같은 이벤트에 다시 주문할 수 있다")
+    void can_reorder_through_redis_lua_after_expiration() {
+        stockService.load(event.getEventId());
+        scheduler.expireOverdueOrders();
+
+        orderFacade.create(1L, event.getEventId());
+
+        assertThat(stockService.get(event.getEventId())).isEqualTo(STOCK - 1L);
+        assertThat(stockService.isParticipant(event.getEventId(), 1L)).isTrue();
+        assertThat(orderRepository.findActiveOrder(1L, event.getEventId())).isPresent();
     }
 
     @Test
