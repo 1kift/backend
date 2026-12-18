@@ -1,14 +1,20 @@
 package io.github.kift.server.api.order.config;
 
+import io.github.kift.common.web.exception.BusinessException;
+import io.github.kift.server.api.order.exception.OrderErrorCode;
 import io.github.kift.server.api.order.facade.SynchronizedOrderFacade;
+import io.github.kift.server.api.order.service.AlreadyOrderedChecker;
 import io.github.kift.server.api.order.service.OrderCreator;
 import io.github.kift.server.api.order.service.OrderService;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * kift.order.entry 값에 따라 컨트롤러가 받을 OrderCreator가 맞는 구현에 위임하는지,
@@ -18,10 +24,12 @@ class OrderEntryConfigTest {
 
     private final OrderService orderService = mock(OrderService.class);
     private final SynchronizedOrderFacade synchronizedFacade = mock(SynchronizedOrderFacade.class);
+    private final AlreadyOrderedChecker alreadyOrderedChecker = mock(AlreadyOrderedChecker.class);
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withBean(OrderService.class, () -> orderService)
             .withBean(SynchronizedOrderFacade.class, () -> synchronizedFacade)
+            .withBean(AlreadyOrderedChecker.class, () -> alreadyOrderedChecker)
             .withUserConfiguration(OrderEntryConfig.class);
 
     @Test
@@ -30,6 +38,20 @@ class OrderEntryConfigTest {
             context.getBean(OrderCreator.class).create(1L, "event-1");
 
             verify(orderService).create(1L, "event-1");
+        });
+    }
+
+    @Test
+    void 이미_주문한_계정이면_위임하지_않고_ALREADY_ORDERED로_끝난다() {
+        doThrow(new BusinessException(OrderErrorCode.ALREADY_ORDERED))
+                .when(alreadyOrderedChecker).check(1L, "event-1");
+
+        runner.withPropertyValues("kift.order.entry=synchronized").run(context -> {
+            assertThatThrownBy(() -> context.getBean(OrderCreator.class).create(1L, "event-1"))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(OrderErrorCode.ALREADY_ORDERED));
+
+            verifyNoInteractions(synchronizedFacade, orderService);
         });
     }
 

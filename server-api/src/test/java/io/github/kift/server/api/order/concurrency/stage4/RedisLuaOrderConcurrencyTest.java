@@ -1,12 +1,15 @@
 package io.github.kift.server.api.order.concurrency.stage4;
 
+import io.github.kift.common.web.exception.BusinessException;
 import io.github.kift.domain.event.entity.EventEntity;
 import io.github.kift.domain.event.repository.EventRepository;
 import io.github.kift.domain.order.repository.OrderRepository;
 import io.github.kift.server.api.order.concurrency.support.ConcurrencyRunner;
 import io.github.kift.server.api.order.concurrency.support.RedisContainerTestSupport;
+import io.github.kift.server.api.order.exception.OrderErrorCode;
 import io.github.kift.server.api.order.facade.RedisLuaOrderFacade;
 import io.github.kift.server.api.order.redis.RedisStockService;
+import io.github.kift.server.api.order.service.OrderCreator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -19,12 +22,16 @@ import org.springframework.test.context.TestPropertySource;
 import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 4단계 ②: Redis Lua 스크립트로 재고 확인과 차감을 한 번에 하고, 통과한 요청만 DB 트랜잭션에 보낸다.
  * DB 재고 차감은 조건부 UPDATE(conditional-update)다.
  */
-@TestPropertySource(properties = "kift.order.stock-strategy=conditional-update")
+@TestPropertySource(properties = {
+        "kift.order.stock-strategy=conditional-update",
+        "kift.order.entry=redis-lua"  // orderEntry(@Primary)가 사전 조회 뒤 RedisLuaOrderFacade에 위임한다
+})
 class RedisLuaOrderConcurrencyTest extends RedisContainerTestSupport {
 
     private static final Logger log = LoggerFactory.getLogger(RedisLuaOrderConcurrencyTest.class);
@@ -33,6 +40,7 @@ class RedisLuaOrderConcurrencyTest extends RedisContainerTestSupport {
     private static final int REQUESTS = 100;
 
     @Autowired RedisLuaOrderFacade orderFacade;
+    @Autowired OrderCreator orderEntry;
     @Autowired RedisStockService stockService;
     @Autowired EventRepository eventRepository;
     @Autowired OrderRepository orderRepository;
@@ -117,6 +125,26 @@ class RedisLuaOrderConcurrencyTest extends RedisContainerTestSupport {
         assertThat(orderRepository.count()).isEqualTo(1);
         assertThat(eventRepository.findById(event.getId()).orElseThrow().getRemainingStock()).isEqualTo(STOCK - 1);
         assertThat(stockService.get(eventId)).isEqualTo(STOCK - 1);
+    }
+
+    @Test
+    @DisplayName("HTTP 진입점으로 들어오면 이미 주문한 계정의 재요청은 Redis 재고를 건드리지 않고 거절된다")
+    void reorder_rejected_before_redis_through_entry() {
+        EventEntity event = saveEvent(LocalDateTime.now().minusMinutes(1));
+        stockService.load(eventId);
+        orderEntry.create(1L, eventId);
+
+        for (int i = 0; i < 10; i++) {
+            assertThatThrownBy(() -> orderEntry.create(1L, eventId))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(OrderErrorCode.ALREADY_ORDERED));
+        }
+
+        // 사전 조회에서 걸렀으므로 Redis를 줄였다가 되돌리는 보상도 없다.
+        assertThat(orderFacade.restoreCount()).isZero();
+        assertThat(stockService.get(eventId)).isEqualTo(STOCK - 1);
+        assertThat(eventRepository.findById(event.getId()).orElseThrow().getRemainingStock()).isEqualTo(STOCK - 1);
+        assertThat(orderRepository.count()).isEqualTo(1);
     }
 
     @Test
