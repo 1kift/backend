@@ -1,13 +1,18 @@
 package io.github.kift.server.api.order.config;
 
 import io.github.kift.common.web.exception.BusinessException;
+import io.github.kift.server.api.order.dto.ExistingOrderResponse;
+import io.github.kift.server.api.order.exception.AlreadyOrderedException;
 import io.github.kift.server.api.order.exception.OrderErrorCode;
 import io.github.kift.server.api.order.facade.SynchronizedOrderFacade;
+import io.github.kift.server.api.order.history.OrderDisplayStatus;
 import io.github.kift.server.api.order.service.AlreadyOrderedChecker;
 import io.github.kift.server.api.order.service.OrderCreator;
 import io.github.kift.server.api.order.service.OrderService;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+
+import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -15,6 +20,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 /**
  * kift.order.entry 값에 따라 컨트롤러가 받을 OrderCreator가 맞는 구현에 위임하는지,
@@ -53,6 +59,19 @@ class OrderEntryConfigTest {
 
             verifyNoInteractions(synchronizedFacade, orderService);
         });
+    }
+
+    @Test
+    void 위임한_쪽이_던진_예외는_기존_주문_정보를_붙여_다시_던진다() {
+        BusinessException fromUniqueConstraint = new BusinessException(OrderErrorCode.ALREADY_ORDERED);
+        AlreadyOrderedException withInfo = new AlreadyOrderedException(new ExistingOrderResponse(
+                "order-1", OrderDisplayStatus.AWAITING_PAYMENT, true, LocalDateTime.now().plusMinutes(1)));
+        when(synchronizedFacade.create(1L, "event-1")).thenThrow(fromUniqueConstraint);
+        when(alreadyOrderedChecker.withExistingOrder(fromUniqueConstraint, 1L, "event-1")).thenReturn(withInfo);
+
+        runner.withPropertyValues("kift.order.entry=synchronized").run(context ->
+                assertThatThrownBy(() -> context.getBean(OrderCreator.class).create(1L, "event-1"))
+                        .isSameAs(withInfo));
     }
 
     @Test
