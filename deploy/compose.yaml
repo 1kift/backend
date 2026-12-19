@@ -1,0 +1,107 @@
+# 배포용 compose. 서버 2개 + MySQL + Redis + 새 이미지를 받아 오는 updater.
+# 사용법은 deploy/README.md를 본다. 값은 같은 폴더의 .env(git에 올리지 않음)에서 읽는다.
+name: kift
+
+x-server-env: &server-env
+  SPRING_PROFILES_ACTIVE: prod
+  DB_URL: jdbc:mysql://mysql:3306/kift
+  DB_USERNAME: kift
+  DB_PASSWORD: ${DB_PASSWORD:?deploy/.env에 DB_PASSWORD를 넣어 주세요}
+  REDIS_HOST: redis
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:?deploy/.env에 JWT_SECRET_KEY를 넣어 주세요}
+  TZ: Asia/Seoul
+
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?deploy/.env에 DB_ROOT_PASSWORD를 넣어 주세요}
+      MYSQL_DATABASE: kift
+      MYSQL_USER: kift
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      TZ: Asia/Seoul
+    volumes:
+      - mysql-data:/var/lib/mysql
+    # 포트를 열지 않는다. 서버 컨테이너끼리만 mysql:3306으로 접속한다.
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    image: redis:7.4
+    restart: unless-stopped
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  server-api:
+    image: ${IMAGE_PREFIX:-ghcr.io/1kift}/kift-server-api:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      <<: *server-env
+      PORTONE_API_SECRET: ${PORTONE_API_SECRET:-}
+      # 빈 값이면 서버가 켜지지 않는다 (Empty key). 없으면 application.yaml과 같은 임시 값을 쓰고, 웹훅 검증만 실패한다.
+      PORTONE_WEBHOOK_SECRET: ${PORTONE_WEBHOOK_SECRET:-test}
+      ORDER_STOCK_STRATEGY: ${ORDER_STOCK_STRATEGY:-conditional-update}
+    ports:
+      - "${API_PORT:-8080}:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  server-chat:
+    image: ${IMAGE_PREFIX:-ghcr.io/1kift}/kift-server-chat:${IMAGE_TAG:-latest}
+    # server-api가 만든 테이블을 검사(validate)한다. 처음 배포할 때 테이블이 아직 없으면 실패하고, 재시작하며 기다린다.
+    restart: unless-stopped
+    environment:
+      <<: *server-env
+      CHAT_MODERATION_ENABLED: ${CHAT_MODERATION_ENABLED:-false}
+      GMS_BASE_URL: ${GMS_BASE_URL:-}
+      GMS_KEY: ${GMS_KEY:-}
+    ports:
+      - "${CHAT_PORT:-8081}:8081"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      server-api:
+        condition: service_started
+
+  # CD의 마지막 단계: GHCR에 새 이미지가 올라왔는지 주기적으로 확인하고, 바뀐 서버만 새 이미지로 다시 띄운다.
+  # 서버가 GitHub에서 접속을 받을 필요가 없다 (pull 방식). 서버를 구해 SSH 배포로 바꾸면 이 서비스는 지운다.
+  updater:
+    image: docker:cli
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./:/deploy:ro
+    working_dir: /deploy
+    environment:
+      UPDATE_INTERVAL: ${UPDATE_INTERVAL:-60}
+    # 서버가 먼저 떠 있어야 한다. 함께 시작하면 updater가 MySQL 준비 전에 서버를 띄워 버린다.
+    depends_on:
+      - server-api
+      - server-chat
+    entrypoint: ["sh", "-c"]
+    # 먼저 기다린 뒤 확인한다. 이미지가 그대로면 up은 컨테이너를 건드리지 않는다.
+    command:
+      - |
+        while true; do
+          sleep "$$UPDATE_INTERVAL"
+          docker compose pull --quiet server-api server-chat \
+            && docker compose up -d --no-deps server-api server-chat
+        done
+
+volumes:
+  mysql-data:
+  redis-data:

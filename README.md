@@ -274,6 +274,12 @@ export KIFT_DB_PASSWORD=root
 
 <br>
 
+### 배포
+
+`main`에 머지되면 CI 통과 후 서버 이미지가 GHCR에 올라가고, 서버가 새 이미지로 다시 뜹니다. 서버 준비와 롤백은 [deploy/README.md](deploy/README.md)에 있습니다.
+
+<br>
+
 ## 6. 한계와 다음 단계
 
 - **부하 테스트**: 정확성만 확인했고 방식별 처리량은 아직 재지 않았습니다. [계획](docs/order/benchmark-plan.md)대로 측정한 뒤 대기열이나 Kafka가 필요한지 정할 예정입니다.

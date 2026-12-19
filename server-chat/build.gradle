@@ -74,3 +74,8 @@ testing {
         }
     }
 }
+
+// 배포용 Docker 이미지(Dockerfile)가 이 이름으로 jar를 복사한다.
+tasks.named('bootJar') {
+    archiveFileName = 'app.jar'
+}
