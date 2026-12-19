@@ -8,9 +8,13 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+// 개발용 계정과 상품. 운영(prod)에서는 만들지 않는다.
+// 운영은 테이블을 지우지 않아(ddl-auto: update) 재시작하면 같은 계정을 또 넣다가 실패하고, 알려진 비밀번호의 관리자 계정이 생기기 때문이다.
+@Profile("!prod")
 @Component
 @RequiredArgsConstructor
 public class DataInitializer implements ApplicationRunner {

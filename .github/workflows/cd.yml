@@ -1,0 +1,86 @@
+name: CD
+
+# main에서 CI가 통과하면 서버 이미지 2개를 만들어 GHCR에 올린다.
+# 서버(deploy/compose.yaml의 updater)가 새 이미지를 받아 다시 띄운다.
+#
+# workflow_run은 기본 브랜치(develop)에 있는 이 파일을 기준으로 동작한다.
+on:
+  workflow_run:
+    workflows: [ CI ]
+    types: [ completed ]
+    branches: [ main ]
+  workflow_dispatch: # Actions 탭에서 수동 배포 (main만 허용)
+
+# 배포는 겹치지 않게 하나씩, 중간에 취소하지 않는다.
+concurrency:
+  group: cd
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}
+  # CI가 검사한 바로 그 커밋을 배포한다
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  publish:
+    # CI 성공 + main에 push(머지)된 경우만. PR에서 돈 CI는 배포하지 않는다.
+    if: >-
+      (github.event_name == 'workflow_run'
+        && github.event.workflow_run.conclusion == 'success'
+        && github.event.workflow_run.event == 'push')
+      || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SHA }}
+
+      - name: JDK 25 설치
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Gradle 설정 (의존성 캐시)
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: gradlew 실행 권한
+        run: chmod +x gradlew
+
+      # 테스트는 CI에서 이미 통과했으므로 jar만 만든다
+      - name: jar 빌드
+        run: ./gradlew :server-api:bootJar :server-chat:bootJar --no-daemon
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: GHCR 로그인
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # latest는 updater가 따라가는 태그, SHA 태그는 롤백용
+      - name: server-api 이미지
+        uses: docker/build-push-action@v6
+        with:
+          context: server-api
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}/kift-server-api:latest
+            ${{ env.IMAGE_PREFIX }}/kift-server-api:${{ env.SHA }}
+
+      - name: server-chat 이미지
+        uses: docker/build-push-action@v6
+        with:
+          context: server-chat
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}/kift-server-chat:latest
+            ${{ env.IMAGE_PREFIX }}/kift-server-chat:${{ env.SHA }}
