@@ -22,7 +22,7 @@ public record OrderHistoryView(OrderDisplayStatus displayStatus, boolean payable
         return switch (order.getStatus()) {
             // 결제 완료: 결제가 성공해서 주문이 PAID가 됐다. 대표 결제는 PAID 결제.
             case PAID -> new OrderHistoryView(OrderDisplayStatus.PAID, false, representative);
-            // 스케줄러가 EXPIRED로 바꾸기 전(최대 30초)에도 만료로 본다. PaymentService.prepare와 같은 기준.
+            // 스케줄러가 EXPIRED로 바꾸기 전(최대 1분)에도 만료로 본다. PaymentService.prepare와 같은 기준.
             case PENDING -> order.getExpiredAt().isAfter(now)
                     // 결제 대기: 아직 결제 기한 전이라 결제하기 버튼을 보여 준다.
                     // READY(결제창만 연 상태)·FAILED 결제가 있어도 돈이 움직이지 않았으므로 대표 결제는 없다.

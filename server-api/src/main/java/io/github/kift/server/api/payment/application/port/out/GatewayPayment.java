@@ -15,7 +15,11 @@ public sealed interface GatewayPayment {
     record Failed(String reason) implements GatewayPayment {
     }
 
-    /** 결제 기록이 없거나, 아직 결제 전이거나, 우리가 처리하지 않는 상태 */
+    /** 결제 기록이 없거나, 결제창만 열고 아직 내지 않은 상태 */
     record NotPaid() implements GatewayPayment {
+    }
+
+    /** 돈을 내지 않았다고 단정할 수 없는 상태 (승인 대기, 부분 취소 등). 끝내지 말고 다시 확인해야 한다. */
+    record Unsettled(String status) implements GatewayPayment {
     }
 }

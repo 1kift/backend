@@ -255,7 +255,7 @@ export KIFT_DB_PASSWORD=root
 |---|---|---|
 | `KIFT_DB_URL`, `KIFT_DB_USERNAME`, `KIFT_DB_PASSWORD` | server-chat | DB 연결 (필수) |
 | `JWT_SECRET_KEY` | 둘 다 | JWT 서명 키. 두 서버가 같은 값을 써야 합니다. 로컬용 기본값이 있으며, 배포할 때는 반드시 바꿔 주세요 |
-| `PORTONE_API_SECRET` | server-api | 결제 조회와 환불. 없으면 결제 확인만 실패합니다 |
+| `PORTONE_API_SECRET` | server-api | 결제 조회와 환불. 없으면 결제 확인만 실패합니다 (`prod` 프로필에서는 서버가 켜지지 않습니다) |
 | `PORTONE_WEBHOOK_SECRET` | server-api | 웹훅 서명 검증 |
 | `CHAT_MODERATION_ENABLED` | server-chat | `true`면 AI 판별을 켭니다 (기본 `false`) |
 | `GMS_BASE_URL`, `GMS_KEY` | server-chat | AI 판별을 켤 때 필요합니다 |

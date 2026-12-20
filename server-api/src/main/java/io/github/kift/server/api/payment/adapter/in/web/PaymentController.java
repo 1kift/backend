@@ -10,6 +10,7 @@ import io.github.kift.server.api.payment.application.port.in.PaidWebhook;
 import io.github.kift.server.api.payment.application.port.in.PaymentUseCase;
 import io.portone.sdk.server.errors.WebhookVerificationException;
 import io.portone.sdk.server.webhook.Webhook;
+import io.portone.sdk.server.webhook.WebhookTransactionCancelledCancelled;
 import io.portone.sdk.server.webhook.WebhookTransactionPaid;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -58,6 +59,9 @@ public class PaymentController {
             paymentUseCase.receiveWebhook(new PaidWebhook(
                     data.getPaymentId(), data.getTransactionId(), data.getStoreId(), paid.getTimestamp()
             ));
+        } else if (event instanceof WebhookTransactionCancelledCancelled cancelled) {   // 전액 취소
+            var data = cancelled.getData();
+            paymentUseCase.receiveCancelledWebhook(data.getPaymentId(), data.getStoreId());
         }
         return ApiResponse.ok();
     }

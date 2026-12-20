@@ -23,6 +23,8 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -82,6 +84,48 @@ class UnfinishedPaymentSchedulerTest extends ApiTest {
     }
 
     @Test
+    void 환불이_완료되지_않으면_READY로_두고_다음_주기에_다시_환불한다() {
+        givenReadyPaymentOfOrderExpiredMinutesAgo(11);
+        when(paymentGateway.getPayment("payment-1")).thenReturn(paid());
+        doThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY)).doNothing()
+                .when(paymentGateway).refund("payment-1", "주문이 만료되어 자동 환불");
+
+        scheduler.closeUnfinishedPayments();
+        assertThat(paymentStatus()).isEqualTo(PaymentStatus.READY);
+
+        scheduler.closeUnfinishedPayments();
+        assertThat(paymentStatus()).isEqualTo(PaymentStatus.CANCELLED);
+    }
+
+    @Test
+    void 승인_대기_중인_결제는_READY로_두고_나중에_결제되면_환불한다() {
+        givenReadyPaymentOfOrderExpiredMinutesAgo(11);
+        when(paymentGateway.getPayment("payment-1"))
+                .thenReturn(new GatewayPayment.Unsettled("PayPendingPayment"))
+                .thenReturn(paid());
+
+        scheduler.closeUnfinishedPayments();
+        assertThat(paymentStatus()).isEqualTo(PaymentStatus.READY);
+
+        scheduler.closeUnfinishedPayments();
+        verify(paymentGateway).refund("payment-1", "주문이 만료되어 자동 환불");
+        assertThat(paymentStatus()).isEqualTo(PaymentStatus.CANCELLED);
+    }
+
+    @Test
+    void 앞의_100건이_계속_실패해도_뒤의_결제를_확인한다() {
+        for (int i = 0; i < 100; i++) givenReadyPaymentOfOrderExpiredMinutesAgo(11, "payment-0-%03d".formatted(i));
+        givenReadyPaymentOfOrderExpiredMinutesAgo(11);   // 번호 순으로 101번째
+        when(paymentGateway.getPayment(startsWith("payment-0-")))
+                .thenThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY));
+        when(paymentGateway.getPayment("payment-1")).thenReturn(paid());
+
+        scheduler.closeUnfinishedPayments();
+
+        verify(paymentGateway).refund("payment-1", "주문이 만료되어 자동 환불");
+    }
+
+    @Test
     void 만료된_지_10분이_안_된_주문의_결제는_아직_확인하지_않는다() {
         givenReadyPaymentOfOrderExpiredMinutesAgo(9);
 
@@ -92,10 +136,14 @@ class UnfinishedPaymentSchedulerTest extends ApiTest {
     }
 
     private OrderEntity givenReadyPaymentOfOrderExpiredMinutesAgo(int minutes) {
+        return givenReadyPaymentOfOrderExpiredMinutesAgo(minutes, "payment-1");
+    }
+
+    private OrderEntity givenReadyPaymentOfOrderExpiredMinutesAgo(int minutes, String paymentId) {
         OrderEntity order = OrderEntity.pending(USER_ID, 20L, 1, 1_000, LocalDateTime.now().minusMinutes(minutes));
         order.expire();
         orders.save(order);
-        payments.save(PaymentEntity.ready("payment-1", order.getId(), USER_ID, 1_000));
+        payments.save(PaymentEntity.ready(paymentId, order.getId(), USER_ID, 1_000));
         return order;
     }
 
