@@ -33,6 +33,13 @@ portone:
 server:
   port: 8080
 
+# actuator는 부하 테스트 지표용이다. 기본 프로필에서는 HTTP로 아무것도 노출하지 않는다 (application-bench.yaml에서만 연다).
+management:
+  endpoints:
+    web:
+      exposure:
+        exclude: "*"
+
 kift:
   jwt:
     access-exp-min: 10

@@ -68,6 +68,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(authorize ->
                         authorize
                                 .requestMatchers("/error").permitAll()
+                                // 부하 테스트 지표(health, metrics). HTTP 노출은 bench 프로필에서만 켜므로 기본 프로필에서는 404다.
+                                .requestMatchers(HttpMethod.GET, "/actuator/health/**", "/actuator/metrics/**").permitAll()
                                 .requestMatchers("/api/v1/auth/**").permitAll()
                                 .requestMatchers(HttpMethod.POST, "/api/v1/payments/webhook").permitAll()
                                 // 상품 API 는 조회를 포함해 전부 관리자 전용이다 (사용자에게는 이벤트를 통해 노출된다).

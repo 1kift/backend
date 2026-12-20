@@ -12,7 +12,7 @@
 | 3 | Redis 분산 락: Lettuce 스핀 락 → Redisson | ✅ 완료 | 03-redis-lock.md |
 | 4 | Redis 원자 연산: DECR → Lua 스크립트 | ✅ 완료 | 04-redis-atomic.md |
 | 5 | 대기열 / Kafka 비동기 처리 등 (부하 테스트 결과로 결정) | ⏸ 보류 | 05-*.md |
-| 부하 테스트 | k6로 방식별 TPS·응답시간·병목 비교 (5단계보다 먼저) | ⬜ 계획 작성 | [benchmark-plan.md](benchmark-plan.md) → 99-benchmark.md |
+| 부하 테스트 | k6로 2~4단계 9개 방식을 500명/1000명 동시 요청에서 비교 (5단계보다 먼저) | 🛠 준비 완료 (미실행) | [benchmark-plan.md](benchmark-plan.md) → 99-benchmark.md |
 
 ## 각 단계 공통 작업 순서
 1. `StockReserver`의 새 구현체를 `server-api/.../order/stock/`에 추가한다.
