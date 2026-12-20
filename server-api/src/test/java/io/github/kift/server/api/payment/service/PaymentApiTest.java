@@ -44,6 +44,9 @@ class PaymentApiTest extends ApiTest {
     @Autowired EventRepository events;
     @Autowired ProductRepository products;
 
+    // 이벤트는 테스트마다 비우지 않아 작은 번호는 다른 테스트가 만들었을 수 있다.
+    private static final Long MISSING_EVENT_ID = 999_999L;
+
     @MockitoBean PaymentGateway paymentGateway;
 
     @Value("${portone.store-id}") String storeId;
@@ -178,12 +181,52 @@ class PaymentApiTest extends ApiTest {
         verifyNoInteractions(paymentGateway);
     }
 
-    // 포트원처럼 "id.timestamp.body"를 HMAC-SHA256으로 서명해서 보낸다
+    @Test
+    void 결제가_끝난_뒤_포트원에서_취소되면_결제만_CANCELLED가_된다() throws Exception {
+        OrderEntity order = givenPaidOrder();
+        when(paymentGateway.getPayment("payment-1")).thenReturn(new GatewayPayment.Cancelled("tx-1"));
+
+        sendWebhook("Transaction.Cancelled", webhookSecret).statusCode(200);
+        sendWebhook("Transaction.Cancelled", webhookSecret).statusCode(200);   // 다시 와도 결과가 같다
+
+        verify(paymentGateway).getPayment("payment-1");
+        verify(paymentGateway, never()).refund(any(), any());
+        assertThat(payments.findByOrderId(order.getId()).orElseThrow().getPaymentStatus()).isEqualTo(PaymentStatus.CANCELLED);
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
+    }
+
+    @Test
+    void 취소_웹훅이_와도_포트원_조회가_취소가_아니면_바꾸지_않고_409를_반환한다() throws Exception {
+        OrderEntity order = givenPaidOrder();
+        when(paymentGateway.getPayment("payment-1"))
+                .thenReturn(new GatewayPayment.Paid("tx-1", 1_000, "KRW", storeId, Instant.now()));
+
+        sendWebhook("Transaction.Cancelled", webhookSecret).statusCode(409);
+
+        verify(paymentGateway, never()).refund(any(), any());
+        assertThat(payments.findByOrderId(order.getId()).orElseThrow().getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+    }
+
+    private OrderEntity givenPaidOrder() {
+        OrderEntity order = OrderEntity.pending(USER_ID, 20L, 1, 1_000, LocalDateTime.now().plusHours(1));
+        order.markPaid();
+        orders.save(order);
+        PaymentEntity payment = PaymentEntity.ready("payment-1", order.getId(), USER_ID, 1_000);
+        payment.markPaid("tx-1");
+        payments.save(payment);
+        return order;
+    }
+
     private ValidatableResponse sendPaidWebhook(String secret) throws Exception {
+        return sendWebhook("Transaction.Paid", secret);
+    }
+
+    // 포트원처럼 "id.timestamp.body"를 HMAC-SHA256으로 서명해서 보낸다
+    private ValidatableResponse sendWebhook(String type, String secret) throws Exception {
         String body = """
-                {"type": "Transaction.Paid", "timestamp": "%s",
-                 "data": {"paymentId": "payment-1", "transactionId": "tx-1", "storeId": "%s"}}
-                """.formatted(Instant.now(), storeId);
+                {"type": "%s", "timestamp": "%s",
+                 "data": {"paymentId": "payment-1", "transactionId": "tx-1", "storeId": "%s", "cancellationId": "cancel-1"}}
+                """.formatted(type, Instant.now(), storeId);
         long timestamp = Instant.now().getEpochSecond();
 
         Mac mac = Mac.getInstance("HmacSHA256");
@@ -215,7 +258,7 @@ class PaymentApiTest extends ApiTest {
 
     @Test
     void 상품을_찾지_못하면_기본_주문명으로_결제를_준비한다() {
-        OrderEntity order = givenOrderExpiringAt(LocalDateTime.now().plusHours(1)); // 없는 이벤트(20L)의 주문
+        OrderEntity order = givenOrderExpiringAt(LocalDateTime.now().plusHours(1)); // 없는 이벤트의 주문
 
         prepare(order).statusCode(200)
                 .body("data.orderName", equalTo("1K Gift 쿠폰"));
@@ -232,7 +275,7 @@ class PaymentApiTest extends ApiTest {
 
     private OrderEntity givenOrderExpiringAt(LocalDateTime expiresAt) {
         return orders.save(OrderEntity.pending(
-                USER_ID, 20L, 1, 1_000, expiresAt
+                USER_ID, MISSING_EVENT_ID, 1, 1_000, expiresAt
         ));
     }
 }

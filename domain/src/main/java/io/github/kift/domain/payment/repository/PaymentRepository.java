@@ -25,9 +25,11 @@ public interface PaymentRepository extends JpaRepository<PaymentEntity, Long> {
             SELECT p.paymentId FROM PaymentEntity p JOIN OrderEntity o ON o.id = p.orderId
              WHERE p.paymentStatus = PaymentStatus.READY
                AND o.status = OrderStatus.EXPIRED AND o.expiredAt < :before
-             ORDER BY p.id
+               AND p.paymentId > :afterPaymentId
+             ORDER BY p.paymentId
             """)
-    List<String> findUnfinishedPaymentIds(@Param("before") LocalDateTime before, Limit limit);
+    List<String> findUnfinishedPaymentIds(@Param("before") LocalDateTime before,
+                                          @Param("afterPaymentId") String afterPaymentId, Limit limit);
 
     // 주문 내역 조회용. 한 주문에 결제가 여러 건일 수 있다 (FAILED 후 재시도, CANCELLED 자동 환불).
     List<PaymentEntity> findAllByOrderIdIn(Collection<Long> orderIds);

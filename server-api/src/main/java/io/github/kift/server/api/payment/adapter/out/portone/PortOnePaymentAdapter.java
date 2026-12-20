@@ -4,10 +4,13 @@ import io.github.kift.server.api.payment.application.port.out.GatewayPayment;
 import io.github.kift.server.api.payment.application.port.out.PaymentGateway;
 import io.portone.sdk.server.errors.PaymentNotFoundException;
 import io.portone.sdk.server.payment.CancelledPayment;
+import io.portone.sdk.server.payment.CancelPaymentResponse;
 import io.portone.sdk.server.payment.FailedPayment;
 import io.portone.sdk.server.payment.PaidPayment;
 import io.portone.sdk.server.payment.Payment;
 import io.portone.sdk.server.payment.PaymentClient;
+import io.portone.sdk.server.payment.ReadyPayment;
+import io.portone.sdk.server.payment.SucceededPaymentCancellation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -54,18 +57,28 @@ public class PortOnePaymentAdapter implements PaymentGateway {
                     paid.getPaidAt()
             );
         }
-        return new GatewayPayment.NotPaid();
+        if (actual instanceof ReadyPayment) return new GatewayPayment.NotPaid();   // 결제창만 열고 아직 내지 않음
+
+        return new GatewayPayment.Unsettled(actual.getClass().getSimpleName());
     }
 
     @Override
     public void refund(String paymentId, String reason) {
+        CancelPaymentResponse response;
         try {
-            portOne.cancelPayment(paymentId, null, null, null, reason,
+            response = portOne.cancelPayment(paymentId, null, null, null, reason,
                     null, null, null, null, null, null).orTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS).join();
         } catch (CompletionException e) {
             log.error("자동 환불 실패 paymentId={} reason={} (포트원 콘솔에서 직접 취소 필요할 수 있음)",
                     paymentId, reason, e);
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "결제를 환불하지 못했습니다.", e);
+        }
+
+        // 응답이 와도 접수만 됐거나(REQUESTED) 실패(FAILED)일 수 있다. 완료가 아니면 CANCELLED로 기록되지 않게 예외를 던진다.
+        if (!(response.getCancellation() instanceof SucceededPaymentCancellation)) {
+            log.error("환불이 완료되지 않음 paymentId={} reason={} 결과={}",
+                    paymentId, reason, response.getCancellation().getClass().getSimpleName());
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "환불이 아직 완료되지 않았습니다.");
         }
     }
 }

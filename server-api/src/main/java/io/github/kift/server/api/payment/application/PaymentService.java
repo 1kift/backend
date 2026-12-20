@@ -123,6 +123,28 @@ public class PaymentService implements PaymentUseCase {
         sync(payment);
     }
 
+    /** 포트원 콘솔이나 PG에서 취소한 결제를 반영한다. 우리가 환불한 결제는 이미 CANCELLED라 아무것도 하지 않는다. */
+    @Override
+    @Transactional
+    public void receiveCancelledWebhook(String paymentId, String storeId) {
+        if (!this.storeId.equals(storeId)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "웹훅의 상점 ID가 일치하지 않습니다.");
+
+        PaymentEntity payment = paymentRepository.findByPaymentId(paymentId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "준비된 결제를 찾을 수 없습니다."));
+
+        if (payment.getPaymentStatus() == PaymentStatus.CANCELLED) return;
+
+        // 2xx가 아니면 포트원이 웹훅을 다시 보낸다.
+        if (!(paymentGateway.getPayment(paymentId) instanceof GatewayPayment.Cancelled cancelled)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "포트원에서 취소되지 않은 결제입니다.");
+        }
+
+        if (payment.getPaymentStatus() == PaymentStatus.PAID) {
+            log.warn("결제 완료 후 포트원에서 취소됨. 주문은 PAID로 남는다 paymentId={} orderId={}", paymentId, payment.getOrderId());
+        }
+        payment.markCancelled(cancelled.transactionId(), "포트원에서 취소된 결제");
+    }
+
     /** 결제 결과 확인. localhost에는 웹훅이 오지 않으므로 결제창이 끝난 뒤 이 API로도 확인한다. */
     @Override
     @Transactional
@@ -138,18 +160,28 @@ public class PaymentService implements PaymentUseCase {
     }
 
     @Override
-    public List<String> findUnfinishedPaymentIds() {
+    public List<String> findUnfinishedPaymentIds(String afterPaymentId) {
         LocalDateTime before = LocalDateTime.now().minusMinutes(UNFINISHED_WAIT_MINUTES);
-        return paymentRepository.findUnfinishedPaymentIds(before, Limit.of(UNFINISHED_BATCH_SIZE));
+        return paymentRepository.findUnfinishedPaymentIds(before, afterPaymentId, Limit.of(UNFINISHED_BATCH_SIZE));
     }
 
-    /** 돈을 냈으면 sync()가 환불하고, 확인했는데도 READY면 내지 않은 것이므로 FAILED로 끝낸다. */
+    /** 돈을 냈으면 환불하고, 내지 않은 것이 확실할 때만 FAILED로 끝낸다. FAILED가 되면 스케줄러가 다시 확인하지 않는다. */
     @Override
     @Transactional
     public void closeUnfinished(String paymentId) {
         PaymentEntity payment = paymentRepository.findByPaymentId(paymentId).orElseThrow();
-        sync(payment);
-        if (payment.getPaymentStatus() == PaymentStatus.READY) payment.markFailed("결제 기한 만료");
+        if (payment.getPaymentStatus() != PaymentStatus.READY) return;   // 찾은 뒤 웹훅이나 결제 확인 API가 먼저 끝냄
+
+        GatewayPayment actual = paymentGateway.getPayment(paymentId);
+        if (actual instanceof GatewayPayment.NotPaid) {
+            payment.markFailed("결제 기한 만료");
+            return;
+        }
+        if (actual instanceof GatewayPayment.Unsettled unsettled) {
+            log.warn("아직 끝나지 않은 결제라 READY로 두고 다시 확인 paymentId={} status={}", paymentId, unsettled.status());
+            return;
+        }
+        apply(payment, actual);
     }
 
     /**
@@ -162,15 +194,18 @@ public class PaymentService implements PaymentUseCase {
 
         if (status != PaymentStatus.READY && status != PaymentStatus.FAILED) return;   // 이미 끝난 결제
 
-        GatewayPayment actual = paymentGateway.getPayment(payment.getPaymentId());
+        apply(payment, paymentGateway.getPayment(payment.getPaymentId()));
+    }
 
+    /** 조회 결과를 READY나 FAILED인 결제에 반영한다. */
+    private void apply(PaymentEntity payment, GatewayPayment actual) {
         // 환불은 됐는데 DB 반영 전에 실패했거나, 콘솔에서 직접 취소한 결제
         if (actual instanceof GatewayPayment.Cancelled cancelled) {
             payment.markCancelled(cancelled.transactionId(), "포트원에서 취소된 결제");
             return;
         }
         if(actual instanceof GatewayPayment.Failed failed) {
-            if (status == PaymentStatus.READY) payment.markFailed(failed.reason());
+            if (payment.getPaymentStatus() == PaymentStatus.READY) payment.markFailed(failed.reason());
             return;
         }
 

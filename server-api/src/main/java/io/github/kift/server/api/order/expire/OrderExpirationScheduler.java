@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * 만료 시각이 지난 PENDING 주문을 주기적으로 EXPIRED로 바꾸고 재고를 되돌린다.
+ * 만료 시각에서 30초가 더 지난 PENDING 주문을 주기적으로 EXPIRED로 바꾸고 재고를 되돌린다.
  *
  * <p>kift.order.expiration.enabled=false면 빈이 등록되지 않는다 (테스트에서 끈다).
  * 서버 여러 대에서 각각 돌아도 OrderExpirationService의 row 락과 상태 확인으로 한 번만 처리된다.
@@ -29,6 +29,8 @@ import java.util.Optional;
 public class OrderExpirationScheduler {
 
     static final int BATCH_SIZE = 100;
+    // 기한 안에 승인된 결제가 결제 확인 API나 웹훅으로 들어올 시간. 새 결제는 만료 시각부터 바로 막힌다 (PaymentService.prepare).
+    static final int GRACE_SECONDS = 30;
 
     private final OrderRepository orderRepository;
     private final OrderExpirationService orderExpirationService;
@@ -37,7 +39,7 @@ public class OrderExpirationScheduler {
 
     @Scheduled(fixedDelayString = "${kift.order.expire-check-interval:30s}")
     public void expireOverdueOrders() {
-        LocalDateTime threshold = LocalDateTime.now();
+        LocalDateTime threshold = LocalDateTime.now().minusSeconds(GRACE_SECONDS);
         List<Long> orderIds = orderRepository.findIdsToExpire(OrderStatus.PENDING, threshold, Limit.of(BATCH_SIZE));
 
         int expired = 0;

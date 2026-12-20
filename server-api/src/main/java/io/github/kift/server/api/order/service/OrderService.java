@@ -21,6 +21,8 @@ public class OrderService implements OrderCreator {
 
     // 4단계 Redis 재고 Facade도 같은 수량만큼 Redis 재고를 줄여야 해서 public으로 연다.
     public static final int ORDER_QUANTITY = 1;
+    // 쿠폰은 항상 1,000원이다. event.price는 관리자가 입력하는 값이라 결제 금액으로 쓰지 않는다.
+    static final int COUPON_PRICE = 1_000;
     static final long ORDER_EXPIRE_MINUTES = 1;
 
     private final OrderRepository orderRepository;
@@ -46,7 +48,7 @@ public class OrderService implements OrderCreator {
                 userId,
                 event.getId(),
                 ORDER_QUANTITY,
-                event.getPrice() * ORDER_QUANTITY,
+                COUPON_PRICE * ORDER_QUANTITY,
                 now.plusMinutes(ORDER_EXPIRE_MINUTES)
         );
         try {

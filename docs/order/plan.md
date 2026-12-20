@@ -84,7 +84,7 @@
   - `updateStockIfVersionMatches(id, version, newStock)`, `decreaseStockIfAvailable(eventId, qty)`: 2단계. `@Modifying(clearAutomatically = true)` 벌크 UPDATE라 감사 필드가 갱신되지 않는다.
   - `restoreStock(id, qty)`: 주문 만료용. `remainingStock + q`, `stockVersion + 1`을 한 UPDATE로 (`flushAutomatically`도 켬).
 - 주문 만료 ([expiration-plan.md](expiration-plan.md)): `OrderStatus`는 `PENDING`, `PAID`, `EXPIRED`. `OrderEntity.markPaid()`/`expire()`는 `PENDING`이 아니면 `IllegalStateException`.
-  - `order/expire/OrderExpirationScheduler`: `expiredAt < now`(유예 없음)인 `PENDING` 주문을 100건씩 조회 → 주문마다 `OrderExpirationService.expire()`(주문 row `PESSIMISTIC_WRITE` + 상태 확인, `EXPIRED` + DB 재고 복구, 주문 하나 = 트랜잭션 하나) → 커밋 뒤 `RedisStockService` 빈이 있으면 `incrementIfLoaded`(키가 있을 때만 INCRBY).
+  - `order/expire/OrderExpirationScheduler`: `expiredAt < now - 30초`인(기한 안에 승인된 결제가 확인될 시간을 준다) `PENDING` 주문을 100건씩 조회 → 주문마다 `OrderExpirationService.expire()`(주문 row `PESSIMISTIC_WRITE` + 상태 확인, `EXPIRED` + DB 재고 복구, 주문 하나 = 트랜잭션 하나) → 커밋 뒤 `RedisStockService` 빈이 있으면 `incrementIfLoaded`(키가 있을 때만 INCRBY).
   - 프로퍼티: `kift.order.expiration.enabled`(기본 `true`, `application-test.yaml`에서 `false`), `kift.order.expire-check-interval`(기본 `30s`).
   - Payment 가드: `PaymentService.sync()`가 주문을 `findForUpdateById`로 잠그고 `PENDING`이 아니면 환불만 한다. 주문 상태는 성공(`PAID`)일 때만 Payment가 바꾸고, `EXPIRED` 전환은 스케줄러만 한다.
 
