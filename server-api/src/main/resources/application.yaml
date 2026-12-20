@@ -1,6 +1,11 @@
 spring:
   application:
     name: server-api
+  # 스케줄러끼리 기다리지 않게 한다. 기본값은 1이라 결제 확인이 느리면 주문 만료도 늦어진다.
+  task:
+    scheduling:
+      pool:
+        size: 3
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
     jdbc-url: jdbc:mysql://localhost:3306/kift

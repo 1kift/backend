@@ -20,6 +20,7 @@ import io.github.kift.server.api.payment.application.port.out.PaymentGateway;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +29,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -43,6 +45,9 @@ public class PaymentService implements PaymentUseCase {
     private final ProductRepository productRepository;
 
     private static final String DEFAULT_ORDER_NAME = "1K Gift 쿠폰";
+    private static final int UNFINISHED_BATCH_SIZE = 100;
+    // 주문이 만료돼도 결제창은 열려 있을 수 있어, 늦게 결제하는 사람까지 확인하도록 기다린다.
+    private static final long UNFINISHED_WAIT_MINUTES = 10;
 
     @Value("${portone.store-id}")
     private String storeId;
@@ -130,6 +135,21 @@ public class PaymentService implements PaymentUseCase {
 
         String orderNo = orderRepository.findById(payment.getOrderId()).orElseThrow().getOrderNo();
         return new PaymentResult(paymentId, orderNo, payment.getPaymentStatus());
+    }
+
+    @Override
+    public List<String> findUnfinishedPaymentIds() {
+        LocalDateTime before = LocalDateTime.now().minusMinutes(UNFINISHED_WAIT_MINUTES);
+        return paymentRepository.findUnfinishedPaymentIds(before, Limit.of(UNFINISHED_BATCH_SIZE));
+    }
+
+    /** 돈을 냈으면 sync()가 환불하고, 확인했는데도 READY면 내지 않은 것이므로 FAILED로 끝낸다. */
+    @Override
+    @Transactional
+    public void closeUnfinished(String paymentId) {
+        PaymentEntity payment = paymentRepository.findByPaymentId(paymentId).orElseThrow();
+        sync(payment);
+        if (payment.getPaymentStatus() == PaymentStatus.READY) payment.markFailed("결제 기한 만료");
     }
 
     /**

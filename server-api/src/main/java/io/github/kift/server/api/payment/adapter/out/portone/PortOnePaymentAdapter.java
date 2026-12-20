@@ -15,11 +15,15 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
 
 @Component
 @RequiredArgsConstructor
 @Slf4j
 public class PortOnePaymentAdapter implements PaymentGateway {
+
+    // 포트원이 응답하지 않을 때 스케줄러와 요청이 계속 기다리지 않게 제한한다.
+    private static final long TIMEOUT_SECONDS = 10;
 
     private final PaymentClient portOne;
 
@@ -27,7 +31,7 @@ public class PortOnePaymentAdapter implements PaymentGateway {
     public GatewayPayment getPayment(String paymentId) {
         Payment actual;
         try {
-            actual = portOne.getPayment(paymentId).join();
+            actual = portOne.getPayment(paymentId).orTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS).join();
         } catch (CompletionException e) {
             if (e.getCause() instanceof PaymentNotFoundException) return new GatewayPayment.NotPaid();   // 결제창을 닫아 PortOne에 기록이 없음
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "포트원 결제 조회에 실패했습니다.", e);
@@ -57,7 +61,7 @@ public class PortOnePaymentAdapter implements PaymentGateway {
     public void refund(String paymentId, String reason) {
         try {
             portOne.cancelPayment(paymentId, null, null, null, reason,
-                    null, null, null, null, null, null).join();
+                    null, null, null, null, null, null).orTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS).join();
         } catch (CompletionException e) {
             log.error("자동 환불 실패 paymentId={} reason={} (포트원 콘솔에서 직접 취소 필요할 수 있음)",
                     paymentId, reason, e);
