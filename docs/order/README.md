@@ -9,8 +9,8 @@
 | 2 | DB 락 (비관적 락 → 낙관적 락 → 조건부 UPDATE) | [02-db-lock.md](02-db-lock.md) | ✅ 세 방식 모두 5건<br>(낙관적 락 재시도 21회) |
 | 3 | Redis 분산 락 (Lettuce → Redisson) | [03-redis-lock.md](03-redis-lock.md) | ✅ 두 방식 모두 5건<br>✅ 서버 2대: 5건 |
 | 4 | Redis 원자 연산 (DECR → Lua) | [04-redis-atomic.md](04-redis-atomic.md) | ✅ 두 방식 모두 5건<br>(재고 없는 95건은 DB에 가지 않음) |
-| 5 | 대기열 / Kafka 비동기 처리 등 | — | ⏸ 보류 (부하 테스트 후 결정) |
-| 부하 테스트 | k6로 2~4단계 9개 방식을 500명/1000명 동시 요청에서 비교 | [benchmark-plan.md](benchmark-plan.md) (계획)<br>[bench/README.md](../../bench/README.md) (실행) | 🛠 준비 완료 (미실행) |
+| 5 | 대기열 / Kafka 비동기 처리 등 | [99-benchmark.md](99-benchmark.md#8-5단계-결정-도입하지-않는다) | ⏸ 도입하지 않음 (1000명까지 필요한 병목이 없었다) |
+| 부하 테스트 | k6로 2~4단계 9개 방식을 500명/1000명 동시 요청에서 비교 | [99-benchmark.md](99-benchmark.md) (결과)<br>[benchmark-plan.md](benchmark-plan.md) (계획)<br>[bench/README.md](../../bench/README.md) (실행) | ✅ 최종 선택: **낙관적 락 + 재시도** (1000명 p95 320ms 이하) |
 
 <br>
 
