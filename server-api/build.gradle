@@ -17,6 +17,10 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     implementation 'org.redisson:redisson:4.8.0'
 
+    // 부하 테스트(bench 프로필)에서 Hikari 커넥션, Tomcat 스레드, CPU 지표를 읽는다.
+    // HTTP 노출은 application-bench.yaml에서만 켠다 (기본 프로필은 노출하지 않는다).
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+
     testImplementation 'org.springframework.boot:spring-boot-starter-validation-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
