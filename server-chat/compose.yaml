@@ -3,5 +3,6 @@ services:
     image: redis:7.4
     container_name: kift-redis
     ports:
-      - "127.0.0.1:6379:6379"
+      # 호스트 포트는 16379다. Windows(Hyper-V/WinNAT)가 6379 근처 포트를 예약해 6379를 열 수 없는 경우가 있어서 바꿨다.
+      - "127.0.0.1:16379:6379"
     restart: unless-stopped

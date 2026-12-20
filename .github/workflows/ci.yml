@@ -40,7 +40,7 @@ jobs:
       redis:
         image: redis:7.4
         ports:
-          - 6379:6379
+          - 16379:6379
         options: >-
           --health-cmd="redis-cli ping"
           --health-interval=5s

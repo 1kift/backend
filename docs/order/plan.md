@@ -70,7 +70,7 @@
 - `order/redis/RedisStockService` (4단계): 키 `event:stock:{eventId}`. `load(eventId)`로 DB `remainingStock`을 Redis에 적재(덮어쓰기). **오픈 전에 미리 적재**하는 방식이다 (사용자 결정. 첫 요청 때 자동 적재는 하지 않음). 운영에서 언제 `load`할지는 미정. 키가 없으면 주문 실패(`STOCK_NOT_LOADED`).
 - Redis 재고 빈(`RedisStockService`, 두 Facade)은 **`kift.order.redis-stock.enabled=true`일 때만** 생긴다. 기본 false.
 - `OrderService.ORDER_QUANTITY`는 4단계 Facade가 쓰도록 public이다.
-- Redis: `spring-boot-starter-data-redis` + `org.redisson:redisson:4.8.0`(starter 아닌 core, `order/config/RedissonConfig`에서 빈 생성). 주소는 `spring.data.redis.host/port`(application.yaml에 localhost:6379, server-chat과 같은 Redis).
+- Redis: `spring-boot-starter-data-redis` + `org.redisson:redisson:4.8.0`(starter 아닌 core, `order/config/RedissonConfig`에서 빈 생성). 주소는 `spring.data.redis.host/port`(application.yaml에 localhost:16379, server-chat과 같은 Redis. 호스트 포트 16379는 Windows 예약 포트 충돌 때문).
 - `stock-strategy` 값: `no-lock`(기본), `synchronized`, `pessimistic`, `optimistic`, `conditional-update`
   - 컨트롤러 기본값(`kift.order.entry=service`)은 `OrderService`를 그대로 호출한다. 다른 값은 부하 테스트([benchmark-plan.md](benchmark-plan.md))용이고, 운영 경로는 아직 정하지 않았다.
 - `EventEntity`

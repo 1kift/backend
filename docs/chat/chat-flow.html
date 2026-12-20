@@ -91,7 +91,7 @@
       <div class="wire jdbc" aria-hidden="true"><span class="desktop-wire">⤢</span><span class="mobile-wire">↕</span></div>
       <div class="wire rediswire" aria-hidden="true"><span class="desktop-wire">⤡</span><span class="mobile-wire">↕</span></div>
       <div class="node db" data-node="db"><strong>MySQL</strong><span>회원 · 제재 · 제재 증거</span><code>JPA / JDBC</code></div>
-      <div class="node redis" data-node="redis"><strong>Redis</strong><span>도배 검사 · 최근 대화 · 방송</span><code>localhost:6379 (기본)</code></div>
+      <div class="node redis" data-node="redis"><strong>Redis</strong><span>도배 검사 · 최근 대화 · 방송</span><code>localhost:16379 (기본)</code></div>
     </div>
     <p class="caption">초록색은 선택한 단계의 참여자예요. 서버가 두 대라면 각 서버가 같은 Redis 채널을 구독하고, 각자의 브라우저 연결로 메시지를 전달해요.</p>
   </section>
@@ -126,7 +126,7 @@
   // Each source pairs a repository-relative path with a searchable symbol and a reading prompt.
   const sources = {
     yaml: [resources+'application.yaml', 'spring.data.redis · spring.datasource · chat', 'Redis 접속 주소, MySQL의 KIFT_DB_URL, 채팅 기록과 도배 검사의 기본값을 확인해요.'],
-    compose: ['server-chat/compose.yaml', 'services.redis', '로컬 Redis 컨테이너의 포트가 127.0.0.1:6379에 연결되는 곳이에요.'],
+    compose: ['server-chat/compose.yaml', 'services.redis', '로컬 Redis 컨테이너의 포트가 127.0.0.1:16379에 연결되는 곳이에요.'],
     gradle: ['server-chat/build.gradle', 'spring-boot-starter-data-redis · spring-boot-starter-websocket', 'Spring 채팅 모듈에 어떤 통신 기능을 추가했는지 봐요.'],
     boot: [chat+'ChatApplication.java', '@Import · @EnableConfigurationProperties', '채팅 앱이 JpaConfig와 도배 검사 설정을 가져오는 곳이에요.'],
     jpa: [domain+'config/JpaConfig.java', 'dataSource() · @EnableJpaRepositories', 'spring.datasource 설정으로 MySQL 연결 풀을 만들고 도메인 저장소를 연결해요.'],
@@ -160,7 +160,7 @@
   };
   const steps = [
     { tab:'서버 연결', title:'Spring이 두 저장소에 연결해요', nodes:['spring','db','redis'],
-      route:['Spring 기동','MySQL 연결 풀 / Redis 구독 연결'], symbols:'KIFT_DB_URL  ·  localhost:6379  ·  chat:broadcast',
+      route:['Spring 기동','MySQL 연결 풀 / Redis 구독 연결'], symbols:'KIFT_DB_URL  ·  localhost:16379  ·  chat:broadcast',
       body:'server-chat은 JPA를 통해 MySQL에 접근하고, Spring Data Redis를 통해 Redis를 사용해요. 서버가 시작되면 RedisConfig가 chat:broadcast 채널에 ChatRedisSubscriber를 등록해요. 이후 채널에 발행된 메시지를 이 서버가 받을 준비가 됩니다.',
       files:['yaml','jpa','redisConfig'], more:['compose','gradle','boot'] },
     { tab:'입장과 구독', title:'브라우저는 Spring에 접속해요', nodes:['browser','spring','db'],
