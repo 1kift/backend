@@ -2,8 +2,10 @@ package io.github.kift.server.chat.message.repository;
 
 import io.github.kift.domain.user.entity.UserRole;
 import io.github.kift.server.chat.IsolatedChatServices;
+import io.github.kift.server.chat.exception.ChatPublishException;
 import io.github.kift.server.chat.message.dto.ChatMessage;
 import io.github.kift.server.chat.message.dto.ChatMessageResponse;
+import io.github.kift.server.chat.message.dto.ChatVisibilityEvent;
 import io.github.kift.server.chat.message.service.ChatHistoryService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -25,8 +27,10 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @EnabledIfEnvironmentVariable(named = "KIFT_TEST_REDIS_PORT", matches = "(?!6379$)\\d+")
 @EnabledIfEnvironmentVariable(named = "KIFT_TEST_INSTANCE", matches = "[a-f0-9]{32}")
@@ -35,6 +39,43 @@ class ChatHistoryRedisIntegrationTest {
     private static final String HISTORY = "chat:history:global";
     private static final int HISTORY_SIZE = 200;
     private static final int SENT_MESSAGES = HISTORY_SIZE + 1;
+
+    @Test
+    void 구독자가_사라져도_이미_저장된_채팅은_가려서_판별을_마친다() {
+        withUnsubscribedHistory((history, id) -> {
+            history.maskAndPublish(ChatVisibilityEvent.masked(id));
+            assertThat(history.findRecent(1)).extracting(ChatMessageResponse::getContent).containsExactly("****");
+        });
+    }
+
+    @Test
+    void 발행에_실패한_채팅은_조회되지_않고_기존_채팅도_밀어내지_않는다() {
+        withUnsubscribedHistory((history, id) -> {
+            assertThatThrownBy(() -> history.saveAndPublish(
+                    new ChatMessage("failed", 17L, "작성자", UserRole.USER, "실패", LocalDateTime.now())))
+                    .isInstanceOf(ChatPublishException.class);
+            assertThat(history.findRecent(1)).extracting(ChatMessageResponse::getChatId).containsExactly(id);
+        });
+    }
+
+    private void withUnsubscribedHistory(BiConsumer<ChatHistoryRepository, String> check) {
+        var config = new RedisStandaloneConfiguration("127.0.0.1", Integer.parseInt(System.getenv("KIFT_TEST_REDIS_PORT")));
+        config.setDatabase(12);
+        var factory = new LettuceConnectionFactory(config);
+        factory.afterPropertiesSet();
+        try {
+            var redis = new StringRedisTemplate(factory);
+            IsolatedChatServices.verifyRedis(redis);
+            var mapper = JsonMapper.builder().build();
+            var history = new ChatHistoryRepository(redis, mapper, 1, new ChannelTopic("empty:" + UUID.randomUUID()));
+            var id = UUID.randomUUID().toString();
+            redis.opsForList().rightPush(HISTORY, mapper.writeValueAsString(
+                    new ChatMessage(id, 17L, "작성자", UserRole.USER, "기존", LocalDateTime.now())));
+            check.accept(history, id);
+        } finally {
+            factory.destroy();
+        }
+    }
 
     @Test
     void 두_구독자는_공개_메시지를_순서대로_받고_Redis는_내부_메시지_이백_건만_보관한다() throws Exception {

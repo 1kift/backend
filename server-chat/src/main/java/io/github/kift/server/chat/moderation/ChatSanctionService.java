@@ -17,6 +17,7 @@ import io.github.kift.server.chat.message.dto.ChatMessage;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,8 +31,8 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class ChatSanctionService {
 
-    private static final long WARNING_SECONDS = 30; // 30초 간 채팅 못침
-    private static final long BAN_THRESHOLD = 3; // 3번하면 영구 정지
+    private static final long WARNING_SECONDS = 30; // 욕설 이외 경고의 전송 제한 시간
+    private static final long BAN_THRESHOLD = 3; // 욕설 누적과 그 외 당일 경고는 따로 계산한다.
     private static final Comparator<ChatSanctionEntity> SEVERITY = Comparator
             .comparing((ChatSanctionEntity sanction) -> sanction.getSanctionType() == SanctionType.BAN)
             .thenComparing(ChatSanctionEntity::getId);
@@ -41,6 +42,7 @@ public class ChatSanctionService {
     private final UserRepository users;
     private final EntityManager entityManager;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     // The sanction query must see commits made after the preceding member query.
     @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
@@ -68,6 +70,21 @@ public class ChatSanctionService {
         throw ChatRateLimitedException.issued(issue(saveEvidence(message), SanctionType.WARNING, SanctionReason.SPAM));
     }
 
+    /** 워커 재시도, 여러 서버의 동시 처리, 관리자의 중복 요청 모두 회원 잠금 아래에서 확인한다. */
+    @Transactional
+    public void recordDetectedAbuse(ChatMessage message) {
+        UserEntity member = lockMember(message.userId());
+        if (member == null || member.isDeleted() || member.getRole() == UserRole.ADMIN
+                || evidence.findByChatId(message.chatId()).isPresent()) {
+            return;
+        }
+        if (sanctions.findActive(member.getId(), LocalDateTime.now(clock)).stream()
+                .anyMatch(s -> s.getSanctionType() == SanctionType.BAN)) {
+            return;
+        }
+        issueAbuseWarning(member, saveEvidence(message));
+    }
+
     @Transactional
     public ChatSanctionEntity recordManual(ChatMessage target, SanctionType type, SanctionReason reason) {
         UserEntity member = lockMember(target.userId());
@@ -91,6 +108,9 @@ public class ChatSanctionService {
                 .anyMatch(sanction -> sanction.getSanctionType() == SanctionType.BAN)) {
             throw new BusinessException(CommonErrorCode.CONFLICT, "이미 채팅이 정지된 회원입니다.");
         }
+        if (type == SanctionType.WARNING && reason == SanctionReason.ABUSE) {
+            return issueAbuseWarning(member, saveEvidence(target));
+        }
         return issue(saveEvidence(target), type, reason);
     }
 
@@ -112,6 +132,9 @@ public class ChatSanctionService {
         }
         if (!sanction.isActiveAt(now)) {
             throw new BusinessException(CommonErrorCode.CONFLICT, "이미 만료된 제재입니다.");
+        }
+        if (sanction.getSanctionType() == SanctionType.BAN && sanction.getReason() == SanctionReason.ABUSE) {
+            sanctions.findActive(userId, now).forEach(active -> active.finishAbuseStrike(now));
         }
         sanction.revoke(now);
         return sanctions.saveAndFlush(sanction);
@@ -139,7 +162,7 @@ public class ChatSanctionService {
     }
 
     private void requireCanSend(Long userId, LocalDateTime now) {
-        sanctions.findActive(userId, now).stream().max(SEVERITY).ifPresent(sanction -> {
+        sanctions.findActive(userId, now).stream().filter(s -> !s.isAbuseStrike()).max(SEVERITY).ifPresent(sanction -> {
             throw ChatRateLimitedException.active(sanction);
         });
     }
@@ -149,12 +172,25 @@ public class ChatSanctionService {
                 ChatEntity.create(message.chatId(), message.userId(), message.content(), message.nickname(), message.createdAt())));
     }
 
+    private ChatSanctionEntity issueAbuseWarning(UserEntity member, ChatEntity record) {
+        var result = sanctions.saveAndFlush(ChatSanctionEntity.create(
+                record.getId(), SanctionType.WARNING, SanctionReason.ABUSE, null));
+        long count = sanctions.findActive(member.getId(), LocalDateTime.now(clock)).stream()
+                .filter(ChatSanctionEntity::isAbuseStrike).count();
+        if (count >= BAN_THRESHOLD) {
+            result = sanctions.saveAndFlush(ChatSanctionEntity.create(
+                    record.getId(), SanctionType.BAN, SanctionReason.ABUSE, null));
+        }
+        events.publishEvent(new ChatAbuseNotifications.Notice(member.getEmail(), count, result.getSanctionType()));
+        return result;
+    }
+
     private ChatSanctionEntity issue(ChatEntity record, SanctionType type, SanctionReason reason) {
         LocalDateTime expiry = type == SanctionType.WARNING ? LocalDateTime.now(clock).plusSeconds(WARNING_SECONDS) : null;
         ChatSanctionEntity sanction = sanctions.saveAndFlush(ChatSanctionEntity.create(record.getId(), type, reason, expiry));
         if (type == SanctionType.WARNING) {
             var dayStart = Objects.requireNonNull(sanction.getCreatedAt()).toLocalDate().atStartOfDay();
-            if (sanctions.countIssued(record.getUserId(), SanctionType.WARNING, dayStart, dayStart.plusDays(1)) >= BAN_THRESHOLD) {
+            if (sanctions.countDailyWarnings(record.getUserId(), SanctionType.WARNING, dayStart, dayStart.plusDays(1)) >= BAN_THRESHOLD) {
                 return sanctions.saveAndFlush(ChatSanctionEntity.create(record.getId(), SanctionType.BAN, reason, null));
             }
         }

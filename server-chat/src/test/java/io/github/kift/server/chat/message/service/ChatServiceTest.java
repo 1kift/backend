@@ -17,6 +17,8 @@ import io.github.kift.server.chat.moderation.redis.ModerationStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -74,17 +76,21 @@ class ChatServiceTest {
         verifyNoInteractions(rateLimiter);
     }
 
-    @Test
-    void 일반_회원의_메시지는_보낸_뒤_판별_대기열에_넣는다() {
+    @ParameterizedTest
+    @ValueSource(strings = {"채팅 메시지", "씨발!", "ㅅㅂ", "개새끼", "쓰바로마 제제이야", "시발점이 어디예요?"})
+    void 일반_회원의_메시지는_내용에_관계없이_원문을_판별_대기열에_넣는다(String content) {
         when(sanctions.requireEligibleSender(17L)).thenReturn(member());
         when(rateLimiter.check(eq(17L), anyString())).thenReturn(ChatRateLimiter.Decision.ALLOWED);
 
-        service.sendMessage(17L, request());
+        service.sendMessage(17L, request(content));
 
         ArgumentCaptor<ChatMessage> published = ArgumentCaptor.forClass(ChatMessage.class);
         var order = inOrder(history, moderationStream);
         order.verify(history).saveAndPublish(published.capture());
+        assertThat(published.getValue().content()).isEqualTo(content);
         order.verify(moderationStream).add(published.getValue());
+        verify(sanctions).requireEligibleSender(17L);
+        verifyNoMoreInteractions(sanctions, history, moderationStream);
     }
 
     @Test
@@ -142,8 +148,12 @@ class ChatServiceTest {
     }
 
     private ChatMessageRequest request() {
+        return request("채팅 메시지");
+    }
+
+    private ChatMessageRequest request(String content) {
         ChatMessageRequest request = new ChatMessageRequest();
-        ReflectionTestUtils.setField(request, "content", "채팅 메시지");
+        ReflectionTestUtils.setField(request, "content", content);
         return request;
     }
 }

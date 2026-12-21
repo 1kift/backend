@@ -41,9 +41,10 @@ public interface ChatSanctionRepository extends JpaRepository<ChatSanctionEntity
     @Query("""
             select count(s) from ChatSanctionEntity s, ChatEntity e
             where s.evidenceId = e.id and e.userId = :userId and s.sanctionType = :type
+            and s.revokedAt is null and s.reason <> io.github.kift.domain.chat.entity.SanctionReason.ABUSE
             and s.createdAt >= :start and s.createdAt < :end
             """)
-    long countIssued(@Param("userId") Long userId, @Param("type") SanctionType type,
+    long countDailyWarnings(@Param("userId") Long userId, @Param("type") SanctionType type,
                      @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
 
     @Query("""

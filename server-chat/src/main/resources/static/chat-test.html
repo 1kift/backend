@@ -74,6 +74,7 @@
 
     const messages = new Map();
     const pendingMessages = new Map();
+    const pendingVisibility = [];
 
     let loadingHistory = false;
     let connectionVersion = 0;
@@ -113,12 +114,23 @@
 
         messages.clear();
         pendingMessages.clear();
+        pendingVisibility.length = 0;
         messageBox.replaceChildren();
         updateCount();
 
         sendButton.disabled = true;
         errorBox.textContent = "";
         statusBox.textContent = "이전 채팅 불러오는 중";
+
+        // 기록을 불러오는 중에 받은 가림·숨김도 병합 직후 순서대로 반영한다.
+        client.subscribe("/topic/chat/events", function (frame) {
+            const event = JSON.parse(frame.body);
+            if (loadingHistory) {
+                pendingVisibility.push(event);
+            } else {
+                applyVisibility(event);
+            }
+        });
 
         // 실시간 채팅 구독
         client.subscribe("/topic/chat", function (frame) {
@@ -171,6 +183,8 @@
 
                 pendingMessages.forEach(appendMessage);
                 pendingMessages.clear();
+                pendingVisibility.forEach(applyVisibility);
+                pendingVisibility.length = 0;
 
                 loadingHistory = false;
                 sendButton.disabled = false;
@@ -185,6 +199,7 @@
 
         loadingHistory = false;
         pendingMessages.clear();
+        pendingVisibility.length = 0;
 
         sendButton.disabled = true;
 
@@ -263,6 +278,25 @@
         return true;
     }
 
+    function renderMessage(message) {
+        message.element.textContent =
+            `[${message.createdAt}] ` +
+            `${message.nickname}: ${message.content}`;
+    }
+
+    function applyVisibility({chatId, eventType}) {
+        const message = messages.get(chatId);
+        if (!message) return;
+        if (eventType === "CHAT_HIDDEN") {
+            messages.delete(chatId);
+            message.element.remove();
+            updateCount();
+        } else if (eventType === "CHAT_MASKED") {
+            message.content = "****";
+            renderMessage(message);
+        }
+    }
+
     // 10. 화면에 채팅 추가
     function appendMessage(message) {
 
@@ -270,13 +304,9 @@
             return;
         }
 
-        const div = document.createElement("div");
-
-        div.textContent =
-            `[${message.createdAt}] ` +
-            `${message.nickname}: ${message.content}`;
-
-        messageBox.appendChild(div);
+        message.element = document.createElement("div");
+        renderMessage(message);
+        messageBox.appendChild(message.element);
 
         while (messageBox.children.length > MAX_MESSAGES) {
             messageBox.firstElementChild.remove();

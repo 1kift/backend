@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.messaging.converter.SimpleMessageConverter;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
@@ -29,6 +30,7 @@ import org.springframework.messaging.simp.stomp.StompSession;
 import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
 import org.springframework.messaging.simp.user.SimpUserRegistry;
 import org.springframework.messaging.support.MessageBuilder;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -64,6 +66,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(TestModerationConfig.class)
+@DirtiesContext
 @EnabledIfEnvironmentVariable(named = "KIFT_TEST_MYSQL_URL", matches = "jdbc:mysql://127\\.0\\.0\\.1:\\d+/kift_v4_test")
 @EnabledIfEnvironmentVariable(named = "KIFT_TEST_REDIS_PORT", matches = "(?!6379$)\\d+")
 @EnabledIfEnvironmentVariable(named = "KIFT_TEST_INSTANCE", matches = "[a-f0-9]{32}")
@@ -87,7 +91,7 @@ class ChatStompIntegrationTest {
 
     @DynamicPropertySource
     static void isolatedServices(DynamicPropertyRegistry registry) {
-        ChatJpaIntegrationTest.isolatedServices(registry);
+        TestModerationConfig.enable(registry);
     }
 
     @Test
@@ -108,6 +112,8 @@ class ChatStompIntegrationTest {
 
         try (var second = new SpringApplicationBuilder(ChatApplication.class).run(
                 "--server.port=0",
+                "--chat.moderation.enabled=false",
+                "--spring.jpa.hibernate.ddl-auto=validate",
                 "--spring.datasource.jdbc-url=" + System.getenv("KIFT_TEST_MYSQL_URL"),
                 "--spring.datasource.username=root", "--spring.datasource.password=",
                 "--spring.data.redis.port=" + System.getenv("KIFT_TEST_REDIS_PORT"),
@@ -307,6 +313,60 @@ class ChatStompIntegrationTest {
             assertThat(messages).isEmpty();
             assertThat(sanctions.findByEvidenceUserId(admin.getId()))
                     .extracting(ChatSanctionEntity::getId).containsExactly(previousBan.getId());
+        } finally {
+            sessions.stream().filter(StompSession::isConnected).forEach(StompSession::disconnect);
+            client.stop();
+        }
+    }
+
+    @Test
+    void 욕설_판정_후_가림_이벤트를_방송하고_보낸_회원만_경고와_세번째_정지를_받는다() throws Exception {
+        IsolatedChatServices.verifyRedis(redis);
+        IsolatedChatServices.verifyMySql(dataSource);
+        var user = users.saveAndFlush(UserEntity.create("abuse@example.test", "fixture",
+                "회원", "AbuseTest", "01000007121"));
+        String token = jwt.createAccessToken(user.getEmail(), user.getName(), user.getNickname(), "USER");
+        var client = new WebSocketStompClient(new StandardWebSocketClient());
+        client.setMessageConverter(new SimpleMessageConverter());
+        List<StompSession> sessions = new ArrayList<>();
+        BlockingQueue<JsonNode> messages = new LinkedBlockingQueue<>();
+        BlockingQueue<JsonNode> notices = new LinkedBlockingQueue<>();
+        BlockingQueue<JsonNode> visibility = new LinkedBlockingQueue<>();
+        BlockingQueue<JsonNode> readerErrors = new LinkedBlockingQueue<>();
+        try {
+            var sender = connect(client, port, token, sessions);
+            var reader = connect(client, port, null, sessions);
+            sender.subscribe(ERRORS, collect(notices));
+            reader.subscribe(ERRORS, collect(readerErrors));
+            reader.subscribe(TOPIC, collect(messages));
+            reader.subscribe(ChatVisibilityEvent.DESTINATION, collect(visibility));
+            await().atMost(Duration.ofSeconds(5)).until(() -> hasSubscriber(broker, TOPIC)
+                    && hasSubscriber(broker, ChatVisibilityEvent.DESTINATION)
+                    && hasErrorSubscriber(userRegistry, broker, user.getEmail()));
+            for (int i = 1; i <= 3; i++) {
+                String content = i == 2 ? "쓰바로마 제제이야" : "씨발!";
+                sendChat(sender, content);
+                var chat = receive(messages, 1).getFirst();
+                assertThat(chat.path("content").asText()).isEqualTo(content);
+                assertThat(chat.has("userId")).isFalse();
+                var event = receive(visibility, 1).getFirst();
+                assertThat(event.path("eventType").asText()).isEqualTo(ChatVisibilityEvent.CHAT_MASKED);
+                assertThat(event.path("chatId").asText()).isEqualTo(chat.path("chatId").asText());
+                assertThat(history.findRecent(1).getFirst().getContent()).isEqualTo("****");
+                var notice = receive(notices, 1).getFirst();
+                assertThat(notice.path("code").asText()).isEqualTo(i < 3 ? "CHAT_WARNING" : "CHAT_SANCTIONED");
+                assertThat(notice.path("warningCount").asInt()).isEqualTo(i);
+                assertThat(notice.path("sanctionType").asText()).isEqualTo(i < 3 ? "WARNING" : "BAN");
+                assertThat(notice.has("email")).isFalse();
+                if (i < 3) {
+                    sendChat(sender, "시발점이 어디예요?");
+                    assertThat(receive(messages, 1).getFirst().path("content").asText()).isEqualTo("시발점이 어디예요?");
+                }
+            }
+            sendChat(sender, "정지 후 전송");
+            assertThat(receive(notices, 1).getFirst().path("code").asText()).isEqualTo("CHAT_SANCTIONED");
+            assertThat(readerErrors).isEmpty();
+            assertThat(messages).isEmpty();
         } finally {
             sessions.stream().filter(StompSession::isConnected).forEach(StompSession::disconnect);
             client.stop();

@@ -1,5 +1,6 @@
 package io.github.kift.server.chat.moderation.redis;
 
+import io.github.kift.domain.user.entity.UserRole;
 import io.github.kift.server.chat.message.dto.ChatMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,8 +20,10 @@ import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * 판별할 채팅을 모아 두는 Redis Stream (docs/chat/04-connect.md ③④).
@@ -51,7 +54,10 @@ public class ModerationStream {
         }
         try {
             redis.opsForStream().add(
-                    StreamRecords.newRecord().in(KEY).ofMap(Map.of(CHAT_ID, message.chatId(), CONTENT, message.content())),
+                    StreamRecords.newRecord().in(KEY).ofMap(Map.of(
+                            CHAT_ID, message.chatId(), CONTENT, message.content(),
+                            "userId", message.userId().toString(), "nickname", message.nickname(),
+                            "createdAt", message.createdAt().toString())),
                     XAddOptions.maxlen(MAX_LENGTH).approximateTrimming(true));
         } catch (DataAccessException e) {
             log.warn("판별 대기열에 넣지 못해 이 채팅은 판별하지 않는다: {}", e.getClass().getSimpleName());
@@ -76,17 +82,30 @@ public class ModerationStream {
      * BLOCK은 쓰지 않는다. Lettuce는 BLOCK 읽기마다 전용 연결을 따로 잡기 때문이다.
      */
     public List<Entry> readNew(String consumer, int count) {
-        return toEntries(redis.opsForStream().read(
+        return withGroup(() -> toEntries(redis.opsForStream().read(
                 Consumer.from(GROUP, consumer),
                 StreamReadOptions.empty().count(count),
-                StreamOffset.create(KEY, ReadOffset.lastConsumed())));
+                StreamOffset.create(KEY, ReadOffset.lastConsumed()))));
     }
 
     /** minIdle 넘게 ACK되지 않은 채팅을 최대 count개 본다. 가져오지는 않는다. */
     public List<Pending> findIdle(Duration minIdle, int count) {
-        return redis.opsForStream().pending(KEY, GROUP, Range.unbounded(), count, minIdle).stream()
+        return withGroup(() -> redis.opsForStream().pending(KEY, GROUP, Range.unbounded(), count, minIdle).stream()
                 .map(message -> new Pending(message.getIdAsString(), message.getTotalDeliveryCount()))
-                .toList();
+                .toList());
+    }
+
+    // Redis 데이터가 유실되면 새 XADD가 Stream만 복구한다. 읽기 전에 소비자 그룹도 다시 만든다.
+    private <T> T withGroup(Supplier<T> operation) {
+        try {
+            return operation.get();
+        } catch (DataAccessException e) {
+            if (!String.valueOf(e.getMostSpecificCause().getMessage()).contains("NOGROUP")) {
+                throw e;
+            }
+            createGroup();
+            return operation.get();
+        }
     }
 
     /** 남은 채팅을 내 몫으로 가져온다. 그사이 다른 워커가 가져간 채팅은 minIdle을 다시 보고 건너뛴다. */
@@ -108,15 +127,22 @@ public class ModerationStream {
         if (records == null) {
             return List.of();
         }
-        return records.stream()
-                .map(record -> new Entry(record.getId().getValue(),
-                        String.valueOf(record.getValue().get(CHAT_ID)),
-                        String.valueOf(record.getValue().get(CONTENT))))
-                .toList();
+        return records.stream().map(record -> {
+            var fields = record.getValue();
+            // 이전 버전의 대기 항목에는 작성자 정보가 없다.
+            var message = new ChatMessage((String) fields.get(CHAT_ID),
+                    fields.get("userId") == null ? null : Long.valueOf((String) fields.get("userId")),
+                    (String) fields.get("nickname"), UserRole.USER, (String) fields.get(CONTENT),
+                    fields.get("createdAt") == null ? null : LocalDateTime.parse((String) fields.get("createdAt")));
+            return new Entry(record.getId().getValue(), message);
+        }).toList();
     }
 
     /** id는 Stream 안의 번호(예: 1765500000000-0)다. 채팅 번호(chatId)와 다르다. */
-    public record Entry(String id, String chatId, String content) {
+    public record Entry(String id, ChatMessage message) {
+        public String content() {
+            return message.content();
+        }
     }
 
     public record Pending(String id, long deliveries) {
