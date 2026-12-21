@@ -204,6 +204,9 @@ docker compose -f server-chat/compose.yaml up -d
 | POST | `/api/v1/payments/complete` | 결제 결과 확인 | 회원 |
 | POST | `/api/v1/payments/webhook` | PortOne 웹훅 | 서명 검증 |
 
+결제 결과를 확인할 때는 `paymentId`를 보냅니다. 결제창에서 `FAILURE_TYPE_PG`를 받으면 `code`에 담아 함께 보냅니다.
+이때 PortOne 조회 결과가 미결제이면 해당 결제만 `FAILED`로 바꾸고 주문은 유지합니다. 기한 안에 다시 결제를 준비하면 새 `paymentId`를 받습니다.
+
 </details>
 
 <br>

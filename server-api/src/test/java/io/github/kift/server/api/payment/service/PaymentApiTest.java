@@ -17,9 +17,14 @@ import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
 import io.restassured.response.ValidatableResponse;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.web.server.ResponseStatusException;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -27,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Base64;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -94,6 +100,77 @@ class PaymentApiTest extends ApiTest {
         PaymentEntity payment = payments.findByOrderId(10L).orElseThrow();
         assertThat(payment.getPaymentStatus()).isEqualTo(PaymentStatus.READY);
         verifyNoInteractions(paymentGateway);
+    }
+
+    @Test
+    void PG_오류와_미결제가_확인되면_주문은_유지하고_재결제에_새_번호를_발급한다() {
+        OrderEntity order = givenOrderExpiringAt(LocalDateTime.now().plusHours(1));
+        String first = prepare(order).statusCode(200).extract().path("data.paymentId");
+        when(paymentGateway.getPayment(first)).thenReturn(new GatewayPayment.NotPaid());
+
+        complete(first, "FAILURE_TYPE_PG").statusCode(200)
+                .body("data.paymentId", equalTo(first))
+                .body("data.orderNo", equalTo(order.getOrderNo()))
+                .body("data.status", equalTo("FAILED"));
+
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PENDING);
+        assertThat(payments.findByOrderId(order.getId()).orElseThrow().getPaymentStatus()).isEqualTo(PaymentStatus.FAILED);
+        String retry = prepare(order).statusCode(200).extract().path("data.paymentId");
+        assertThat(retry).isNotBlank().isNotEqualTo(first);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"FAILURE_TYPE_SDK", "UNKNOWN"})
+    void PG_오류가_없으면_미결제_번호를_그대로_사용한다(String code) {
+        OrderEntity order = givenOrderExpiringAt(LocalDateTime.now().plusHours(1));
+        String first = prepare(order).statusCode(200).extract().path("data.paymentId");
+        when(paymentGateway.getPayment(first)).thenReturn(new GatewayPayment.NotPaid());
+
+        complete(first, code).statusCode(200).body("data.status", equalTo("READY"));
+
+        prepare(order).statusCode(200).body("data.paymentId", equalTo(first));
+    }
+
+    @Test
+    void PG_오류가_있어도_승인_대기는_READY로_두고_승인되면_PAID로_처리한다() {
+        OrderEntity order = givenOrderExpiringAt(LocalDateTime.now().plusHours(1));
+        String paymentId = prepare(order).statusCode(200).extract().path("data.paymentId");
+        when(paymentGateway.getPayment(paymentId))
+                .thenReturn(new GatewayPayment.Unsettled("PayPendingPayment"))
+                .thenReturn(new GatewayPayment.Paid("tx-1", 1_000, "KRW", storeId, Instant.now()));
+
+        complete(paymentId, "FAILURE_TYPE_PG").statusCode(200).body("data.status", equalTo("READY"));
+        complete(paymentId, "FAILURE_TYPE_PG").statusCode(200).body("data.status", equalTo("PAID"));
+
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
+    }
+
+    @Test
+    void PG_오류가_있어도_포트원_조회에_실패하면_결제를_종료하지_않는다() {
+        OrderEntity order = givenOrderExpiringAt(LocalDateTime.now().plusHours(1));
+        String paymentId = prepare(order).statusCode(200).extract().path("data.paymentId");
+        when(paymentGateway.getPayment(paymentId)).thenThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY));
+
+        complete(paymentId, "FAILURE_TYPE_PG").statusCode(502);
+
+        assertThat(payments.findByOrderId(order.getId()).orElseThrow().getPaymentStatus()).isEqualTo(PaymentStatus.READY);
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PENDING);
+    }
+
+    @Test
+    void PG_오류로_실패한_뒤_승인_웹훅이_오면_실제_결제를_반영한다() throws Exception {
+        OrderEntity order = givenOrderExpiringAt(LocalDateTime.now().plusHours(1));
+        payments.save(PaymentEntity.ready("payment-1", order.getId(), USER_ID, 1_000));
+        when(paymentGateway.getPayment("payment-1"))
+                .thenReturn(new GatewayPayment.NotPaid())
+                .thenReturn(new GatewayPayment.Paid("tx-1", 1_000, "KRW", storeId, Instant.now()));
+
+        complete("payment-1", "FAILURE_TYPE_PG").statusCode(200).body("data.status", equalTo("FAILED"));
+        sendPaidWebhook(webhookSecret).statusCode(200);
+
+        assertThat(payments.findByOrderId(order.getId()).orElseThrow().getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+        assertThat(orders.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
     }
 
     @Test
@@ -262,6 +339,13 @@ class PaymentApiTest extends ApiTest {
 
         prepare(order).statusCode(200)
                 .body("data.orderName", equalTo("1K Gift 쿠폰"));
+    }
+
+    private ValidatableResponse complete(String paymentId, String code) {
+        return loginRequest()
+                .body(code == null ? Map.of("paymentId", paymentId) : Map.of("paymentId", paymentId, "code", code))
+                .when().post("/api/v1/payments/complete")
+                .then();
     }
 
     private ValidatableResponse prepare(OrderEntity order) {

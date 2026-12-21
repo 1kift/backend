@@ -88,7 +88,7 @@ public class PaymentEntity extends BaseEntity {
         this.errorMessage = reason;
     }
 
-    // PortOne에서 결제 실패(FAILED)라고 한 뒤에만 부름.
+    // PortOne 조회로 결제 실패 또는 미결제를 확인한 뒤에만 부른다.
     public void markFailed(String reason) {
         this.paymentStatus = PaymentStatus.FAILED;
         this.errorMessage = reason.length() > 255 ? reason.substring(0,255) : reason ;

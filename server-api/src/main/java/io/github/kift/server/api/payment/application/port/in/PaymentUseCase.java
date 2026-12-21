@@ -5,7 +5,8 @@ import java.util.List;
 public interface PaymentUseCase {
     PreparedPayment prepare(String orderNo, Long userId);
 
-    PaymentResult complete(String paymentId, Long userId);
+    /** 결제창이 PG 오류를 알려도 포트원 조회로 미결제가 확인된 경우에만 해당 시도를 종료한다. */
+    PaymentResult complete(String paymentId, Long userId, boolean pgError);
 
     void receiveWebhook(PaidWebhook webhook);
 
