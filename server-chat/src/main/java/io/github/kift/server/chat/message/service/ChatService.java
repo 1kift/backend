@@ -41,7 +41,7 @@ public class ChatService {
         }
 
         chatHistoryRepository.saveAndPublish(message);
-        if (user.getRole() != UserRole.ADMIN) {
+        if (message.role() != UserRole.ADMIN) {
             moderationStream.add(message);   // 판별은 워커가 따로 한다 (docs/chat/04-connect.md ③)
         }
     }

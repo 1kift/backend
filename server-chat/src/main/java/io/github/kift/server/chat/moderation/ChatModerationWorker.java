@@ -1,6 +1,7 @@
 package io.github.kift.server.chat.moderation;
 
 import io.github.kift.domain.chat.entity.SanctionReason;
+import io.github.kift.server.chat.message.dto.ChatMessage;
 import io.github.kift.server.chat.message.dto.ChatVisibilityEvent;
 import io.github.kift.server.chat.message.repository.ChatHistoryRepository;
 import io.github.kift.server.chat.moderation.redis.ModerationStream;
@@ -16,11 +17,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.Consumer;
 
 /**
  * Redis Stream에서 채팅을 묶어 꺼내 판별하고, 문제 채팅을 가린다 (docs/chat/04-connect.md ③④).
  * 판별에 실패한 채팅은 ACK하지 않고 남겨 두었다가 다시 판별한다.
- * 제재(경고·정지)는 하지 않는다. 제재는 지금처럼 관리자가 정한다.
+ * 욕설은 경고를 기록한다. 광고와 개인정보는 가리기만 한다.
  */
 @Slf4j
 public class ChatModerationWorker implements SmartLifecycle {
@@ -34,6 +36,7 @@ public class ChatModerationWorker implements SmartLifecycle {
     private final ModerationStream stream;
     private final MessageClassifier classifier;
     private final ChatHistoryRepository history;
+    private final Consumer<ChatMessage> warnAbuse;
     private final int batchSize;
     private final int workers;
     private final String serverId = UUID.randomUUID().toString().substring(0, 8);
@@ -45,10 +48,11 @@ public class ChatModerationWorker implements SmartLifecycle {
     private volatile boolean running;
 
     public ChatModerationWorker(ModerationStream stream, MessageClassifier classifier, ChatHistoryRepository history,
-                                int batchSize, int workers) {
+                                Consumer<ChatMessage> warnAbuse, int batchSize, int workers) {
         this.stream = stream;
         this.classifier = classifier;
         this.history = history;
+        this.warnAbuse = warnAbuse;
         this.batchSize = batchSize;
         this.workers = workers;
     }
@@ -141,9 +145,24 @@ public class ChatModerationWorker implements SmartLifecycle {
             }
             Entry entry = entries.get(i);
             if (verdict.isPresent()) {
-                history.maskAndPublish(ChatVisibilityEvent.masked(entry.chatId()));
-                masked.increment();
-                log.info("채팅을 가렸다: chatId={}, reason={}", entry.chatId(), verdict.get());
+                var message = entry.message();
+                try {
+                    history.maskAndPublish(ChatVisibilityEvent.masked(message.chatId()));
+                    if (verdict.get() == SanctionReason.ABUSE) {
+                        // 이전 버전의 항목만 최근 기록에서 복구한다. 작성자를 추측해서 제재하지 않는다.
+                        if (message.userId() == null) {
+                            history.findStoredMessage(message.chatId())
+                                    .filter(stored -> stored.userId() != null && message.content().equals(stored.content()))
+                                    .ifPresent(warnAbuse);
+                        } else {
+                            warnAbuse.accept(message);
+                        }
+                    }
+                    masked.increment();
+                } catch (RuntimeException e) {
+                    log.warn("채팅 가림 또는 경고 처리 실패: chatId={}, error={}", message.chatId(), e.getClass().getSimpleName());
+                    continue; // 실패한 항목만 남기고 같은 묶음의 나머지는 처리한다.
+                }
             }
             done.add(entry.id());
         }

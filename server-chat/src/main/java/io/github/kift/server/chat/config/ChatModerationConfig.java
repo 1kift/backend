@@ -2,6 +2,7 @@ package io.github.kift.server.chat.config;
 
 import io.github.kift.server.chat.message.repository.ChatHistoryRepository;
 import io.github.kift.server.chat.moderation.ChatModerationWorker;
+import io.github.kift.server.chat.moderation.ChatSanctionService;
 import io.github.kift.server.chat.moderation.MessageClassifier;
 import io.github.kift.server.chat.moderation.ai.BatchLlmMessageClassifier;
 import io.github.kift.server.chat.moderation.redis.ModerationStream;
@@ -22,7 +23,9 @@ public class ChatModerationConfig {
 
     @Bean
     public ChatModerationWorker chatModerationWorker(ModerationStream stream, MessageClassifier classifier,
-                                                     ChatHistoryRepository history, ChatModerationProperties properties) {
-        return new ChatModerationWorker(stream, classifier, history, properties.batchSize(), properties.workers());
+                                                     ChatHistoryRepository history, ChatSanctionService sanctions,
+                                                     ChatModerationProperties properties) {
+        return new ChatModerationWorker(stream, classifier, history, sanctions::recordDetectedAbuse,
+                properties.batchSize(), properties.workers());
     }
 }

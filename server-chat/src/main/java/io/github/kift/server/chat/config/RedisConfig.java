@@ -1,6 +1,7 @@
 package io.github.kift.server.chat.config;
 
 import io.github.kift.server.chat.message.redis.ChatRedisSubscriber;
+import io.github.kift.server.chat.moderation.ChatAbuseNotifications;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
@@ -42,6 +43,7 @@ public class RedisConfig {
     public RedisMessageListenerContainer redisMessageListenerContainer(
             RedisConnectionFactory connectionFactory,
             ChatRedisSubscriber subscriber,
+            ChatAbuseNotifications abuseNotifications,
             ChannelTopic chatChannelTopic,
             @Qualifier("redisMessageExecutor")
             ThreadPoolTaskExecutor redisMessageExecutor,
@@ -53,6 +55,7 @@ public class RedisConfig {
         container.setConnectionFactory(connectionFactory);
 
         container.addMessageListener(subscriber, chatChannelTopic);
+        container.addMessageListener(abuseNotifications, ChatAbuseNotifications.TOPIC);
 
         // 메시지 수신 처리 중 발생한 미처리 예외
         container.setErrorHandler(error ->

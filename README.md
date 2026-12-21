@@ -212,6 +212,12 @@ docker compose -f server-chat/compose.yaml up -d
 
 > server-api가 만든 테이블을 쓰므로 **server-api를 먼저 켜 주세요.**
 
+AI 판별을 켜면 일반 회원이 보낸 모든 메시지를 Redis Stream에 넣어 AI가 판별합니다. 단독 욕설과 변형된 표현 모두 같은 과정을 거칩니다. AI가 욕설(`ABUSE`)로 판정하면 메시지를 `****`로 가리고 작성자에게만 경고를 보냅니다. 광고와 개인정보는 가리기만 합니다.
+
+욕설 경고는 날짜에 관계없이 메시지당 한 번씩 누적됩니다. 1·2회는 계속 채팅할 수 있고, 3회부터는 관리자가 정지를 해제할 때까지 전송할 수 없습니다. 정지를 해제하면 욕설 경고가 초기화됩니다. 도배 제한은 별도로 적용됩니다.
+
+원문이 먼저 전달됩니다. 클라이언트는 `/topic/chat/events`를 구독하고 `CHAT_MASKED`를 받으면 해당 `chatId`의 내용을 `****`로 바꿔야 합니다. AI 판별을 끄거나 판별이 끝내 실패하면 해당 메시지에 자동 가림과 경고가 적용되지 않습니다.
+
 ```bash
 export KIFT_DB_URL=jdbc:mysql://localhost:3306/kift
 export KIFT_DB_USERNAME=root
@@ -231,7 +237,7 @@ export KIFT_DB_PASSWORD=root
 | 전송 | `/app/chat/send` | 채팅 보내기 (회원) |
 | 구독 | `/topic/chat` | 새 채팅 |
 | 구독 | `/topic/chat/events` | 채팅 숨김·가림 알림 |
-| 구독 | `/user/queue/errors` | 내 오류 알림 |
+| 구독 | `/user/queue/errors` | 내 오류와 욕설 경고(`CHAT_WARNING`)·정지(`CHAT_SANCTIONED`) 알림. 욕설 적발 알림에는 `warningCount` 포함 |
 
 **REST**
 
@@ -257,10 +263,11 @@ export KIFT_DB_PASSWORD=root
 | `JWT_SECRET_KEY` | 둘 다 | JWT 서명 키. 두 서버가 같은 값을 써야 합니다. 로컬용 기본값이 있으며, 배포할 때는 반드시 바꿔 주세요 |
 | `PORTONE_API_SECRET` | server-api | 결제 조회와 환불. 없으면 결제 확인만 실패합니다 (`prod` 프로필에서는 서버가 켜지지 않습니다) |
 | `PORTONE_WEBHOOK_SECRET` | server-api | 웹훅 서명 검증 |
-| `CHAT_MODERATION_ENABLED` | server-chat | `true`면 AI 판별을 켭니다 (기본 `false`) |
+| `CHAT_MODERATION_ENABLED` | server-chat | AI 판별을 켭니다. GMS 키 없이 실행할 때는 `false`로 설정합니다. 배포 Compose 기본값은 `false`입니다 |
 | `GMS_BASE_URL`, `GMS_KEY` | server-chat | AI 판별을 켤 때 필요합니다 |
 
-- 루트의 `.env`([예시](.env.example))는 판별 실험(`eval`)만 읽습니다. 서버를 켤 때는 환경 변수로 직접 넣어 주세요.
+- AI 판별을 켜면 채팅 본문이 외부 GMS로 전송됩니다. 로컬에서 사용하는 키는 `.env`([예시](.env.example))에 넣을 수 있습니다.
+- 5,000건 판별 실험은 `EVAL_REDIS_PORT`에 비어 있는 별도 Redis의 포트를 지정합니다. 6379와 16379는 사용할 수 없습니다. 실험은 기존 데이터를 삭제하지 않습니다.
 
 <br>
 

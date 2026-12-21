@@ -40,6 +40,8 @@ class ChatJpaIntegrationTest {
 
     @DynamicPropertySource
     static void isolatedServices(DynamicPropertyRegistry registry) {
+        registry.add("chat.moderation.enabled", () -> false);
+        registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
         registry.add("spring.datasource.jdbc-url", () -> System.getenv("KIFT_TEST_MYSQL_URL"));
         registry.add("spring.datasource.username", () -> "root");
         registry.add("spring.datasource.password", () -> "");

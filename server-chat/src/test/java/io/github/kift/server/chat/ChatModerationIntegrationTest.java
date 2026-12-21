@@ -17,6 +17,8 @@ import io.github.kift.server.chat.message.dto.ChatMessageRequest;
 import io.github.kift.server.chat.message.repository.ChatHistoryRepository;
 import io.github.kift.server.chat.message.service.ChatService;
 import io.github.kift.server.chat.moderation.ChatSanctionService;
+import io.github.kift.server.chat.moderation.ChatModerationWorker;
+import io.github.kift.server.chat.moderation.redis.ModerationStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -25,9 +27,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -46,13 +50,20 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(TestModerationConfig.class)
+@DirtiesContext
 @EnabledIfEnvironmentVariable(named = "KIFT_TEST_MYSQL_URL", matches = "jdbc:mysql://127\\.0\\.0\\.1:\\d+/kift_v4_test")
 @EnabledIfEnvironmentVariable(named = "KIFT_TEST_REDIS_PORT", matches = "(?!6379$)\\d+")
 @EnabledIfEnvironmentVariable(named = "KIFT_TEST_INSTANCE", matches = "[a-f0-9]{32}")
@@ -74,10 +85,12 @@ class ChatModerationIntegrationTest {
     @Autowired DataSource dataSource;
     @Autowired JsonMapper json;
     @Autowired TestClock clock;
+    @Autowired ModerationStream stream;
+    @Autowired ChatModerationWorker worker;
 
     @DynamicPropertySource
     static void isolatedServices(DynamicPropertyRegistry registry) {
-        ChatJpaIntegrationTest.isolatedServices(registry);
+        TestModerationConfig.enable(registry);
     }
 
     @BeforeEach
@@ -306,6 +319,136 @@ class ChatModerationIntegrationTest {
         assertThat(history.findStoredMessage(target.chatId())).isPresent();
     }
 
+    @Test
+    void 욕설은_날짜가_바뀌어도_누적하고_정지_해제_후_다시_센다() {
+        var sender = member(false);
+        sendAbuseAndAwaitWarning(sender);
+        var first = sanctions.findByEvidenceUserId(sender.getId());
+        assertThat(first).singleElement().satisfies(s -> {
+            assertThat(s.getSanctionType()).isEqualTo(SanctionType.WARNING);
+            assertThat(s.getReason()).isEqualTo(SanctionReason.ABUSE);
+            assertThat(s.getCreatedBy()).isZero();
+        });
+        send.sendMessage(sender.getId(), requestFor("일반 메시지"));
+        clock.advance(Duration.ofDays(35));
+        moderation.purgeEnded(sender.getId(), LocalDateTime.now(clock).minusDays(30));
+        sendAbuseAndAwaitWarning(sender);
+        sendAbuseAndAwaitWarning(sender);
+        var all = sanctions.findByEvidenceUserId(sender.getId());
+        assertThat(all).extracting(ChatSanctionEntity::getSanctionType)
+                .containsExactly(SanctionType.BAN, SanctionType.WARNING, SanctionType.WARNING, SanctionType.WARNING);
+        assertThat(all.getFirst().getExpiresAt()).isNull();
+        clock.advance(Duration.ofDays(31));
+        assertDenied(sender, "CHAT_SANCTIONED", SanctionType.BAN);
+        moderation.revoke(all.getFirst().getId());
+        sendAbuseAndAwaitWarning(sender);
+        send.sendMessage(sender.getId(), requestFor("전송 가능"));
+        assertThat(sanctions.findByEvidenceUserId(sender.getId())).hasSize(5);
+    }
+
+    @Test
+    void 도배_경고와_취소한_욕설_경고는_욕설_누적에서_제외한다() {
+        var sender = member(false);
+        moderation.recordManual(publish(sender), SanctionType.WARNING, SanctionReason.SPAM);
+        clock.advance(Duration.ofSeconds(31));
+        sendAbuseAndAwaitWarning(sender);
+        var first = sanctions.findByEvidenceUserId(sender.getId()).getFirst();
+        assertThat(first.getReason()).isEqualTo(SanctionReason.ABUSE);
+        moderation.revoke(first.getId());
+        sendAbuseAndAwaitWarning(sender);
+        sendAbuseAndAwaitWarning(sender);
+        send.sendMessage(sender.getId(), requestFor("아직 가능"));
+        assertThat(sanctions.findByEvidenceUserId(sender.getId())).hasSize(4)
+                .noneMatch(s -> s.getSanctionType() == SanctionType.BAN);
+    }
+
+    @Test
+    void 판별기가_정상으로_답한_단독_표현은_가리거나_경고하지_않는다() {
+        var sender = member(false);
+        send.sendMessage(sender.getId(), requestFor("ㅅㅂ"));
+        String id = history.findRecent(1).getFirst().getChatId();
+        // 단일 워커가 다음 메시지까지 처리한 뒤 첫 메시지의 결과를 확인한다.
+        sendAbuseAndAwaitWarning(sender);
+        assertThat(history.findRecent(2).getFirst().getContent()).isEqualTo("ㅅㅂ");
+        assertThat(evidence.findByChatId(id)).isEmpty();
+        assertThat(sanctions.findByEvidenceUserId(sender.getId())).hasSize(1);
+    }
+
+    @Test
+    void 판별기가_찾은_욕설은_가리고_재전달돼도_경고는_한_번만_기록한다() {
+        var sender = member(false);
+        send.sendMessage(sender.getId(), requestFor("판별용 비하 표현"));
+        var id = history.findRecent(1).getFirst().getChatId();
+        var original = history.findStoredMessage(id).orElseThrow();
+        await().atMost(Duration.ofSeconds(5)).until(() -> redis.hasKey("chat:masked:" + id));
+        assertThat(history.findRecent(1).getFirst().getContent()).isEqualTo("****");
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                assertThat(sanctions.findByEvidenceUserId(sender.getId())).hasSize(1));
+        long before = worker.stats().judged();
+        stream.add(original);
+        send.sendMessage(sender.getId(), requestFor("판별용 광고"));
+        send.sendMessage(sender.getId(), requestFor("판별용 개인정보"));
+        await().atMost(Duration.ofSeconds(5)).until(() -> worker.stats().judged() >= before + 3);
+        assertThat(history.findRecent(3)).allSatisfy(chat -> assertThat(chat.getContent()).isEqualTo("****"));
+        assertThat(sanctions.findByEvidenceUserId(sender.getId())).hasSize(1);
+        assertThat(evidence.findByChatId(id)).hasValueSatisfying(chat ->
+                assertThat(chat.getContent()).isEqualTo("판별용 비하 표현"));
+    }
+
+    @Test
+    void 기록에서_밀려난_욕설도_작성자를_찾아_경고한다() {
+        var sender = member(false);
+        var message = new ChatMessage(UUID.randomUUID().toString(), sender.getId(), sender.getNickname(),
+                UserRole.USER, "판별용 비하 표현", LocalDateTime.now(clock));
+        stream.add(message);
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                assertThat(sanctions.findByEvidenceUserId(sender.getId())).hasSize(1));
+        assertThat(evidence.findByChatId(message.chatId())).hasValueSatisfying(chat -> {
+            assertThat(chat.getNickname()).isEqualTo(sender.getNickname());
+            assertThat(chat.getSentAt()).isEqualTo(message.createdAt());
+        });
+    }
+
+    @Test
+    void Redis_Stream이_유실된_뒤에도_다음_욕설을_판별한다() {
+        var sender = member(false);
+        redis.delete(ModerationStream.KEY);
+        send.sendMessage(sender.getId(), requestFor("판별용 비하 표현"));
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                assertThat(sanctions.findByEvidenceUserId(sender.getId())).hasSize(1));
+    }
+
+    @Test
+    void 여러_워커가_같은_욕설_세_건을_중복_처리해도_정지는_한_번만_적용한다() throws Exception {
+        var sender = member(false);
+        var messages = List.of(publish(sender), publish(sender), publish(sender));
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(6)) {
+            var jobs = IntStream.range(0, 6).mapToObj(i -> pool.submit(() -> {
+                start.await();
+                moderation.recordDetectedAbuse(messages.get(i % 3));
+                return null;
+            })).toList();
+            start.countDown();
+            for (var job : jobs) job.get(5, TimeUnit.SECONDS);
+        }
+        assertThat(sanctions.findByEvidenceUserId(sender.getId())).extracting(ChatSanctionEntity::getSanctionType)
+                .containsExactly(SanctionType.BAN, SanctionType.WARNING, SanctionType.WARNING, SanctionType.WARNING);
+        assertDenied(sender, "CHAT_SANCTIONED", SanctionType.BAN);
+    }
+
+    private void sendAbuseAndAwaitWarning(UserEntity sender) {
+        send.sendMessage(sender.getId(), requestFor("판별용 비하 표현"));
+        String id = history.findRecent(1).getFirst().getChatId();
+        await().atMost(Duration.ofSeconds(5)).until(() -> evidence.findByChatId(id).isPresent());
+    }
+
+    private ChatMessageRequest requestFor(String content) {
+        var request = new ChatMessageRequest();
+        ReflectionTestUtils.setField(request, "content", content);
+        return request;
+    }
+
     private void fillSlidingWindow(UserEntity sender) {
         String key = "chat:rate-limit:" + sender.getId();
         // Isolate the sanction clock from Redis TIME. The real sliding-window boundary has its own integration tests.
@@ -349,9 +492,7 @@ class ChatModerationIntegrationTest {
     }
 
     private ChatMessageRequest chatRequest() {
-        var request = new ChatMessageRequest();
-        ReflectionTestUtils.setField(request, "content", "blocked evidence");
-        return request;
+        return requestFor("blocked evidence");
     }
 
     private HttpResponse<String> request(HttpClient client, String method, String path, String token, String payload) throws Exception {

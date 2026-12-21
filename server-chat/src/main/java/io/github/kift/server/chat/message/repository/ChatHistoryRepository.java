@@ -54,14 +54,12 @@ public class ChatHistoryRepository {
     private static final DefaultRedisScript<Long> SAVE_AND_PUBLISH_SCRIPT =
             new DefaultRedisScript<>("""
                     redis.call('RPUSH', KEYS[1], ARGV[1])
-                    redis.call('LTRIM', KEYS[1], -tonumber(ARGV[2]), -1)
-                    
                     local result = redis.pcall('PUBLISH', ARGV[3], ARGV[4])
-                    
-                    if type(result) == 'table' and result.err then
-                        return -1
+                    if result == 0 or (type(result) == 'table' and result.err) then
+                        redis.call('RPOP', KEYS[1])
+                        return result == 0 and 0 or -1
                     end
-                    
+                    redis.call('LTRIM', KEYS[1], -tonumber(ARGV[2]), -1)
                     return result
                     """, Long.class);
 
@@ -165,7 +163,8 @@ public class ChatHistoryRepository {
         } catch (JacksonException | DataAccessException e) {
             throw new ChatStorageException("채팅 가림 결과를 확인할 수 없습니다.", e);
         }
-        if (subscribers == null || subscribers <= 0) {
+        // 기존 메시지의 가림 표시는 이미 저장됐다. 구독자가 없어도 경고 기록과 ACK를 진행한다.
+        if (subscribers == null || subscribers < 0) {
             throw new ChatPublishException("채팅 가림 방송 결과를 확인할 수 없습니다.");
         }
     }

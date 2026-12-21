@@ -1,6 +1,8 @@
 package io.github.kift.server.chat.moderation;
 
 import io.github.kift.domain.chat.entity.SanctionReason;
+import io.github.kift.domain.user.entity.UserRole;
+import io.github.kift.server.chat.message.dto.ChatMessage;
 import io.github.kift.server.chat.message.dto.ChatVisibilityEvent;
 import io.github.kift.server.chat.message.repository.ChatHistoryRepository;
 import io.github.kift.server.chat.moderation.redis.ModerationStream;
@@ -12,6 +14,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,13 +37,18 @@ class ChatModerationWorkerTest {
     @Mock ChatHistoryRepository history;
     ChatModerationWorker worker;
 
-    private final Entry normal = new Entry("1-0", "chat-1", "오픈 몇 시예요?");
-    private final Entry abuse = new Entry("2-0", "chat-2", "욕설");
-    private final Entry missing = new Entry("3-0", "chat-3", "답에서 빠질 채팅");
+    private final List<ChatMessage> warnings = new ArrayList<>();
+    private final Entry normal = entry(1, "오픈 몇 시예요?");
+    private final Entry abuse = entry(2, "욕설");
+    private final Entry missing = entry(3, "답에서 빠질 채팅");
+
+    private Entry entry(int id, String content) {
+        return new Entry(id + "-0", new ChatMessage("chat-" + id, 17L, "회원", UserRole.USER, content, LocalDateTime.now()));
+    }
 
     @BeforeEach
     void setUp() {
-        worker = new ChatModerationWorker(stream, classifier, history, 50, 1);
+        worker = new ChatModerationWorker(stream, classifier, history, warnings::add, 50, 1);
     }
 
     @Test
@@ -50,6 +59,7 @@ class ChatModerationWorkerTest {
         worker.judge(List.of(normal, abuse, missing));
 
         verify(history).maskAndPublish(ChatVisibilityEvent.masked("chat-2"));
+        assertThat(warnings).containsExactly(abuse.message());
         verify(history, never()).maskAndPublish(ChatVisibilityEvent.masked("chat-1"));
         verify(stream).ack(List.of("1-0", "2-0"));   // 답에서 빠진 3-0은 남겨 두어 다시 판별한다
         assertThat(worker.stats()).isEqualTo(new ChatModerationWorker.Stats(2, 1, 0, 0));

@@ -39,6 +39,17 @@ public class ChatSanctionEntity extends BaseEntity {
         return revokedAt == null && (expiresAt == null || expiresAt.isAfter(now));
     }
 
+    // 만료 없는 욕설 경고는 누적만 한다. 기존 30초 경고와 정지는 전송을 막는다.
+    public boolean isAbuseStrike() {
+        return sanctionType == SanctionType.WARNING && reason == SanctionReason.ABUSE && expiresAt == null;
+    }
+
+    public void finishAbuseStrike(LocalDateTime now) {
+        if (isAbuseStrike()) {
+            expiresAt = now;
+        }
+    }
+
     public void revoke(LocalDateTime now) {
         this.revokedAt = now;
     }

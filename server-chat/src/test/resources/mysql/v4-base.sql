@@ -30,7 +30,7 @@ CREATE TABLE event (
 
 CREATE TABLE orders (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-  order_no VARCHAR(255) NOT NULL UNIQUE, user_id BIGINT NOT NULL, event_id BIGINT NOT NULL, product_id BIGINT NOT NULL,
+  order_no VARCHAR(255) NOT NULL UNIQUE, user_id BIGINT NOT NULL, event_id BIGINT NOT NULL, active_event_id BIGINT,
   quantity INT NOT NULL, total_price INT NOT NULL, expired_at DATETIME(6) NOT NULL, status VARCHAR(20) NOT NULL,
   created_at DATETIME(6) NOT NULL, created_by BIGINT NOT NULL, updated_at DATETIME(6) NOT NULL, updated_by BIGINT NOT NULL
 ) ENGINE=InnoDB;

@@ -14,8 +14,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.task.SyncTaskExecutor;
-import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
-import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
@@ -43,8 +41,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * 채팅 5000개를 실제 흐름(기록·방송 → Redis Stream → 워커 → Claude → 가리기)으로 보낸다 (docs/chat/04-connect.md).
- * 일반 채팅 사이에 문제 채팅이 섞여 있다. 정답은 채팅 파일과 따로 둔 정답 파일에서 줄 번호로 맞춘다. 문제 채팅만 *****로 바뀌는지, 일반 채팅이 느려지지 않는지 본다.
- * 진짜 Claude(GMS)와 시험용 Redis가 필요하다. 시험용 Redis는 6379가 아닌 포트로 따로 띄운다(DB를 비운다).
+ * 일반 채팅 사이에 문제 채팅이 섞여 있다. 정답은 채팅 파일과 따로 둔 정답 파일에서 줄 번호로 맞춘다. 문제 채팅만 ****로 바뀌는지, 일반 채팅이 느려지지 않는지 본다.
+ * 진짜 Claude(GMS)와 시험용 Redis가 필요하다. 빈 시험 전용 Redis를 따로 띄운다. 기존 데이터를 지우지 않는다.
  */
 @EnabledIfEnvironmentVariable(named = "GMS_KEY", matches = ".+")
 @EnabledIfEnvironmentVariable(named = "GMS_BASE_URL", matches = ".+")
@@ -67,16 +65,8 @@ class ChatModerationFlowTest {
         List<Row> rows = loadChats(CHATS, ANSWERS);
         assertThat(rows).hasSize(5000);
 
-        var factory = new LettuceConnectionFactory(
-                new RedisStandaloneConfiguration("127.0.0.1", Integer.parseInt(System.getenv("EVAL_REDIS_PORT"))));
-        factory.afterPropertiesSet();
-        factory.start();
+        var factory = EvaluationRedis.open(Integer.parseInt(System.getenv("EVAL_REDIS_PORT")));
         var redis = new StringRedisTemplate(factory);
-        redis.afterPropertiesSet();
-        redis.execute(connection -> {
-            connection.serverCommands().flushDb();   // 시험용 Redis만 쓴다 (6379는 막아 둠)
-            return null;
-        }, true);
 
         JsonMapper json = JsonMapper.builder().build();
         ChannelTopic topic = new ChannelTopic("chat:broadcast");
@@ -125,7 +115,7 @@ class ChatModerationFlowTest {
                 return claude.classifyAll(messages);
             }
         };
-        var worker = new ChatModerationWorker(stream, classifier, history, BATCH_SIZE, WORKERS);
+        var worker = new ChatModerationWorker(stream, classifier, history, ignored -> {}, BATCH_SIZE, WORKERS);
 
         Map<String, Row> sent = new LinkedHashMap<>();
         Map<String, Long> sentAt = new ConcurrentHashMap<>();
@@ -208,7 +198,7 @@ class ChatModerationFlowTest {
         double falsePositive = percent(wrong, normals);
         double detection = percent(caught, problems);
 
-        // 최근 기록(200개)을 읽으면 가린 채팅만 *****로 보여야 한다
+        // 최근 기록(200개)을 읽으면 가린 채팅만 ****로 보여야 한다
         List<ChatMessageResponse> recent = history.findRecent(200);
         long recentMasked = recent.stream().filter(r -> ChatMessage.MASKED_CONTENT.equals(r.getContent())).count();
         long recentMismatch = recent.stream()
@@ -240,7 +230,7 @@ class ChatModerationFlowTest {
                     percentile(maskSeconds, 50) / 1000.0, percentile(maskSeconds, 95) / 1000.0,
                     maskSeconds.getLast() / 1000.0);
         }
-        System.out.printf("    최근 기록 200개  ***** %d개, 가림 표시와 어긋남 %d개%n", recentMasked, recentMismatch);
+        System.out.printf("    최근 기록 200개  **** %d개, 가림 표시와 어긋남 %d개%n", recentMasked, recentMismatch);
         System.out.printf("    판별 요청     %d번 (일부러 실패 %d번, 그 안의 채팅 %d개는 남겨 두었다가 다시 판별)%n",
                 calls, failedSizes.size(), retried);
         System.out.printf("    워커         %s%n", stats);
@@ -259,7 +249,7 @@ class ChatModerationFlowTest {
         assertThat(falsePositive).as("오탐률").isLessThanOrEqualTo(MAX_FALSE_POSITIVE);
         assertThat(detection).as("탐지율").isGreaterThanOrEqualTo(MIN_DETECTION);
         assertThat(maskedAt.keySet()).as("가림 알림").isEqualTo(masked);
-        assertThat(recentMismatch).as("최근 기록의 ***** 표시").isZero();
+        assertThat(recentMismatch).as("최근 기록의 **** 표시").isZero();
     }
 
     private static void waitForSubscriber(StringRedisTemplate redis, ChannelTopic topic) throws InterruptedException {
