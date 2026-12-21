@@ -120,7 +120,7 @@ public class PaymentService implements PaymentUseCase {
 
         if (!recorded) throw new ResponseStatusException(HttpStatus.CONFLICT, "이 결제에는 다른 거래가 이미 기록되어 있습니다.");
 
-        sync(payment);
+        sync(payment, false);
     }
 
     /** 포트원 콘솔이나 PG에서 취소한 결제를 반영한다. 우리가 환불한 결제는 이미 CANCELLED라 아무것도 하지 않는다. */
@@ -148,12 +148,12 @@ public class PaymentService implements PaymentUseCase {
     /** 결제 결과 확인. localhost에는 웹훅이 오지 않으므로 결제창이 끝난 뒤 이 API로도 확인한다. */
     @Override
     @Transactional
-    public PaymentResult complete(String paymentId, Long userId) {
+    public PaymentResult complete(String paymentId, Long userId, boolean pgError) {
         PaymentEntity payment = paymentRepository.findByPaymentId(paymentId)
                 .filter(p -> p.getUserId().equals(userId))   // 남의 결제는 없는 것처럼 404
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "결제를 찾을 수 없습니다."));
 
-        sync(payment);
+        sync(payment, pgError);
 
         String orderNo = orderRepository.findById(payment.getOrderId()).orElseThrow().getOrderNo();
         return new PaymentResult(paymentId, orderNo, payment.getPaymentStatus());
@@ -189,12 +189,18 @@ public class PaymentService implements PaymentUseCase {
      * 브라우저가 보낸 금액은 바꿀 수 있으므로 웹훅만 믿지 않고 PortOne 조회 결과로 확인한다.
      * 돈을 받았으면 쿠폰을 주거나(PAID) 환불한다(CANCELLED). 돈만 받고 둘 다 안 하는 경우는 없어야 한다.
      */
-    private void sync(PaymentEntity payment) {
+    private void sync(PaymentEntity payment, boolean pgError) {
         PaymentStatus status = payment.getPaymentStatus();
 
         if (status != PaymentStatus.READY && status != PaymentStatus.FAILED) return;   // 이미 끝난 결제
 
-        apply(payment, paymentGateway.getPayment(payment.getPaymentId()));
+        GatewayPayment actual = paymentGateway.getPayment(payment.getPaymentId());
+        // 결제창을 닫아도 주문은 유지한다. 승인 대기 중에는 새 결제 번호를 발급하지 않는다.
+        if (pgError && status == PaymentStatus.READY && actual instanceof GatewayPayment.NotPaid) {
+            payment.markFailed("결제창 PG 오류로 미결제");
+            return;
+        }
+        apply(payment, actual);
     }
 
     /** 조회 결과를 READY나 FAILED인 결제에 반영한다. */

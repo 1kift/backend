@@ -39,11 +39,11 @@ public class PaymentController {
 
     @PostMapping("/complete")
     public ApiResponse<CompletePaymentResponse> complete(
-            @Valid @RequestBody CompletePaymentRequest request, // paymentId
+            @Valid @RequestBody CompletePaymentRequest request,
             @AuthenticationPrincipal CustomUserDetails principal
     ) {
         return ApiResponse.ok(CompletePaymentResponse.from(
-                paymentUseCase.complete(request.paymentId(), principal.getUser().getId())));
+                paymentUseCase.complete(request.paymentId(), principal.getUser().getId(), request.hasPgError())));
     }
 
     /** PortOne은 응답의 상태 코드(2xx인지)만 보고 본문은 읽지 않는다. */
