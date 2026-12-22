@@ -72,7 +72,7 @@
 - `OrderService.ORDER_QUANTITY`는 4단계 Facade가 쓰도록 public이다.
 - Redis: `spring-boot-starter-data-redis` + `org.redisson:redisson:4.8.0`(starter 아닌 core, `order/config/RedissonConfig`에서 빈 생성). 주소는 `spring.data.redis.host/port`(application.yaml에 localhost:16379, server-chat과 같은 Redis. 호스트 포트 16379는 Windows 예약 포트 충돌 때문).
 - `stock-strategy` 값: `no-lock`(기본), `synchronized`, `pessimistic`, `optimistic`, `conditional-update`
-  - 컨트롤러 기본값(`kift.order.entry=service`)은 `OrderService`를 그대로 호출한다. 다른 값은 부하 테스트([benchmark-plan.md](benchmark-plan.md))용이고, 운영 경로는 아직 정하지 않았다.
+  - 컨트롤러 기본값(`kift.order.entry=service`)은 `OrderService`를 그대로 호출한다. 다른 값은 부하 테스트([benchmark-plan.md](benchmark-plan.md))에 쓰고, 운영(prod)은 `optimistic-retry`를 쓴다.
 - `EventEntity`
   - `isOpen(now)`, `hasStock(qty)`, `decreaseStock(qty)` (부족하면 `IllegalStateException`)
   - 재고 필드는 `totalStock`과 `remainingStock`이다.
@@ -163,7 +163,7 @@
 - 9개 방식 모두 주문 10 = 재고 10 (설정 실험 포함 124회). 503 0건.
 - 1000명에서 응답 시간 목표를 만족한 방식: 비관적 락, 낙관적 락 + 재시도, Redis DECR, Redis Lua. 최종 선택은 **낙관적 락 + 재시도**(p95 320ms 이하), 대안은 Redis Lua.
 - 5단계를 넣지 않는 이유: 1000명까지 대기열이나 Kafka로 풀 병목이 측정되지 않았다.
-- 운영 기본값 `conditional-update`는 1000명에서 경계선이었다 (p95 488~564ms). 운영 설정은 아직 바꾸지 않았다.
+- 당시 운영 기본값 `conditional-update`는 1000명에서 경계선이었다 (p95 488~564ms). 2026-12-23에 운영 기본값을 `optimistic` + `optimistic-retry`로 바꿨다.
 - 남은 문제: 1000명이 동시에 새로 연결하면 일부 요청이 앱에 닿지 못하고 타임아웃됐다. 재고 방식과 무관하고 근본 원인은 모른다. 자세한 내용은 [99-benchmark.md](99-benchmark.md).
 
 ### 이후 단계 공통 고려사항

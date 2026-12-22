@@ -1,4 +1,4 @@
-# 배포용 compose. 서버 2개 + MySQL + Redis + 새 이미지를 받아 오는 updater.
+# 배포용 compose. 서버 2개 + MySQL + Redis. CD가 EC2로 복사해 deploy.sh로 띄운다.
 # 사용법은 deploy/README.md를 본다. 값은 같은 폴더의 .env(git에 올리지 않음)에서 읽는다.
 name: kift
 
@@ -49,7 +49,9 @@ services:
       PORTONE_API_SECRET: ${PORTONE_API_SECRET:-}
       # 빈 값이면 서버가 켜지지 않는다 (Empty key). 없으면 application.yaml과 같은 임시 값을 쓰고, 웹훅 검증만 실패한다.
       PORTONE_WEBHOOK_SECRET: ${PORTONE_WEBHOOK_SECRET:-test}
-      ORDER_STOCK_STRATEGY: ${ORDER_STOCK_STRATEGY:-conditional-update}
+      # 재고 방식. 두 값은 반드시 같이 바꾼다 (조합은 docs/order/README.md 5절).
+      ORDER_STOCK_STRATEGY: ${ORDER_STOCK_STRATEGY:-optimistic}
+      ORDER_ENTRY: ${ORDER_ENTRY:-optimistic-retry}
     ports:
       - "${API_PORT:-8080}:8080"
     depends_on:
@@ -76,31 +78,6 @@ services:
         condition: service_healthy
       server-api:
         condition: service_started
-
-  # CD의 마지막 단계: GHCR에 새 이미지가 올라왔는지 주기적으로 확인하고, 바뀐 서버만 새 이미지로 다시 띄운다.
-  # 서버가 GitHub에서 접속을 받을 필요가 없다 (pull 방식). 서버를 구해 SSH 배포로 바꾸면 이 서비스는 지운다.
-  updater:
-    image: docker:cli
-    restart: unless-stopped
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - ./:/deploy:ro
-    working_dir: /deploy
-    environment:
-      UPDATE_INTERVAL: ${UPDATE_INTERVAL:-60}
-    # 서버가 먼저 떠 있어야 한다. 함께 시작하면 updater가 MySQL 준비 전에 서버를 띄워 버린다.
-    depends_on:
-      - server-api
-      - server-chat
-    entrypoint: ["sh", "-c"]
-    # 먼저 기다린 뒤 확인한다. 이미지가 그대로면 up은 컨테이너를 건드리지 않는다.
-    command:
-      - |
-        while true; do
-          sleep "$$UPDATE_INTERVAL"
-          docker compose pull --quiet server-api server-chat \
-            && docker compose up -d --no-deps server-api server-chat
-        done
 
 volumes:
   mysql-data:

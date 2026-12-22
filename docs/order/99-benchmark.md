@@ -13,7 +13,7 @@
 | 🏁 최종 선택 | **낙관적 락 + 재시도** (2단계). 1000명 8회 모두 p95 320ms 이하, 503·타임아웃 0건 |
 | 🥈 대안 | **Redis Lua** (4단계). 응답 시간은 비슷하거나 더 빠르다. DB가 병목이 되면 이쪽으로 옮긴다 |
 | ⏸ 5단계 | 도입하지 않는다. 1000명까지 목표를 만족해서 대기열이나 Kafka로 풀 병목이 없다 |
-| ⚠️ 현재 운영 기본값 | `conditional-update`는 경계선이다. 요청이 한꺼번에 도착하는 조건에서 4회 중 2회 p95 500ms를 넘었다 (최대 564ms) |
+| ⚠️ 측정 당시 운영 기본값 | `conditional-update`는 경계선이다. 요청이 한꺼번에 도착하는 조건에서 4회 중 2회 p95 500ms를 넘었다 (최대 564ms) |
 | ❓ 남은 문제 | 1000명이 동시에 **새로 연결**하면 일부 요청이 앱에 닿지 못했다. 재고 방식과 무관하며, 근본 원인은 찾지 못했다 ([5절 E1](#e1-연결을-미리-맺고-측정)) |
 
 <br>
@@ -265,10 +265,10 @@
 | 설정 | 값 | 이유 |
 |---|---|---|
 | `kift.order.entry` | `optimistic-retry` (기본 `service`) | 버전 충돌이 나면 다시 시도하는 진입점 |
-| `kift.order.stock-strategy` | `optimistic` (운영 기본 `conditional-update`) | 위와 **반드시 같이** 바꾼다. `stock-strategy`만 바꾸면 충돌 때 재시도하지 않는다 |
+| `kift.order.stock-strategy` | `optimistic` (기본 `no-lock`, 측정 당시 운영은 `conditional-update`) | 위와 **반드시 같이** 바꾼다. `stock-strategy`만 바꾸면 충돌 때 재시도하지 않는다 |
 | Hikari 풀, 재시도 횟수·간격, Tomcat 스레드 | 기본값 | 풀 30은 효과가 없었고, 재시도 소진은 0건이었다 |
 
-> 아직 운영 설정에 반영하지 않았다. 지금 `application-prod.yaml`과 `deploy/compose.yaml`에는 `ORDER_STOCK_STRATEGY`만 있고 `entry`를 바꾸는 항목이 없다.
+> 2026-12-23에 `application-prod.yaml`과 `deploy/compose.yaml`의 기본값으로 반영했다. 환경 변수 `ORDER_STOCK_STRATEGY`와 `ORDER_ENTRY`로 바꿀 수 있다.
 
 <br>
 

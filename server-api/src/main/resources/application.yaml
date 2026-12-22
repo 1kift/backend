@@ -23,7 +23,7 @@ spring:
       hibernate:
         format_sql: true
     hibernate:
-      ddl-auto: create
+      ddl-auto: none
       naming:
         implicit-strategy: org.hibernate.boot.model.naming.ImplicitNamingStrategyJpaCompliantImpl
         physical-strategy: org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy
@@ -37,6 +37,7 @@ portone:
 
 server:
   port: 8080
+  address: 0.0.0.0
 
 # actuator는 부하 테스트 지표용이다. 기본 프로필에서는 HTTP로 아무것도 노출하지 않는다 (application-bench.yaml에서만 연다).
 management:
@@ -48,6 +49,32 @@ management:
 kift:
   jwt:
     access-exp-min: 10
-    refresh-exp-min: 60
+    refresh-exp-min: 3600
     # Base64 로 인코딩된 32바이트(256bit) 이상 키여야 함. server-chat 도 같은 값을 써야 토큰 검증 가능
     secret-key: ${JWT_SECRET_KEY:bqQLOAuUrXT8c6iVcrfqlqQBH45aRATCiu11bhadcVw=}
+  # 주문 설정. 여기 값은 코드 기본값과 같다. 방식별 조합은 docs/order/README.md 참고.
+  order:
+    # OrderService 안의 DB 재고 차감 방식: no-lock | synchronized | pessimistic | optimistic | conditional-update
+    # no-lock은 초과 판매를 재현하는 방식이다. prod 프로필에서는 optimistic으로 덮어쓴다.
+    stock-strategy: no-lock
+    # HTTP 요청이 호출할 구현: service | synchronized | reentrant-lock | optimistic-retry | lettuce | redisson | redis-decr | redis-lua
+    # stock-strategy와의 조합은 검증하지 않으므로 직접 맞춘다. prod 프로필에서는 optimistic-retry로 덮어쓴다.
+    entry: service
+    # 3단계 Redis 락 빈 생성. entry가 lettuce, redisson이면 true여야 한다.
+    redis-lock:
+      enabled: false
+    # 4단계 Redis 재고 빈 생성. entry가 redis-decr, redis-lua면 true여야 한다.
+    redis-stock:
+      enabled: false
+    # 결제 없이 만료 시각이 지난 주문을 처리하는 스케줄러와 그 실행 간격
+    expiration:
+      enabled: true
+    expire-check-interval: 30s
+    # 락을 기다리는 최대 시간 (reentrant-lock, lettuce, redisson)
+    lock-wait-timeout: 5s
+    # 락 자동 만료 시간과 재시도 간격 (lettuce)
+    lock-lease-time: 5s
+    lock-spin-interval: 20ms
+    # 버전 충돌 때 최대 시도 횟수와 재시도 전 대기 시간 (optimistic-retry)
+    optimistic-max-attempts: 50
+    optimistic-retry-backoff: 10ms

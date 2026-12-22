@@ -10,10 +10,6 @@ spring:
       host: ${REDIS_HOST}
       port: ${REDIS_PORT:6379}
 
-server:
-  # 기본 설정의 127.0.0.1은 컨테이너 밖에서 접속할 수 없다. 외부 노출 범위는 compose의 포트 설정으로 정한다.
-  address: 0.0.0.0
-
 kift:
   jwt:
     secret-key: ${JWT_SECRET_KEY}

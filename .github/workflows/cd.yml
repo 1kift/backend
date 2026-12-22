@@ -1,7 +1,8 @@
 name: CD
 
-# main에서 CI가 통과하면 서버 이미지 2개를 만들어 GHCR에 올린다.
-# 서버(deploy/compose.yaml의 updater)가 새 이미지를 받아 다시 띄운다.
+# main에서 CI가 통과하면 서버 이미지 2개를 만들어 GHCR에 올리고,
+# SSH로 EC2에 접속해 그 이미지로 다시 띄운다 (deploy/deploy.sh).
+# 필요한 Secrets: EC2_HOST, EC2_USER, EC2_SSH_KEY, EC2_KNOWN_HOSTS (deploy/README.md)
 #
 # workflow_run은 기본 브랜치(develop)에 있는 이 파일을 기준으로 동작한다.
 on:
@@ -66,7 +67,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # latest는 updater가 따라가는 태그, SHA 태그는 롤백용
+      # 배포와 롤백은 SHA 태그를 쓴다. latest는 처음 직접 띄울 때 쓰는 기본값
       - name: server-api 이미지
         uses: docker/build-push-action@v6
         with:
@@ -84,3 +85,53 @@ jobs:
           tags: |
             ${{ env.IMAGE_PREFIX }}/kift-server-chat:latest
             ${{ env.IMAGE_PREFIX }}/kift-server-chat:${{ env.SHA }}
+
+  deploy:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SHA }}
+          sparse-checkout: deploy
+
+      - name: SSH 설정
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+        run: |
+          for name in EC2_HOST EC2_USER EC2_SSH_KEY EC2_KNOWN_HOSTS; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Secret $name 이(가) 없습니다. deploy/README.md를 참고해 등록해 주세요."
+              exit 1
+            fi
+          done
+          install -m 700 -d ~/.ssh
+          (umask 077; printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/ec2)
+          # 등록해 둔 호스트 키와 다르면 접속하지 않는다
+          printf '%s\n' "$EC2_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<CONFIG
+          Host ec2
+            HostName $EC2_HOST
+            User $EC2_USER
+            IdentityFile ~/.ssh/ec2
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            ConnectTimeout 15
+            ServerAliveInterval 30
+          CONFIG
+
+      # .env는 EC2에만 있고 건드리지 않는다
+      - name: compose.yaml, deploy.sh 복사
+        run: |
+          ssh ec2 'mkdir -p ~/kift'
+          scp deploy/compose.yaml deploy/deploy.sh ec2:kift/
+
+      - name: 배포하고 서버가 뜨는지 확인
+        run: ssh ec2 "bash ~/kift/deploy.sh $SHA"

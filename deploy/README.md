@@ -1,43 +1,77 @@
 # 배포 (CD)
 
-`main`에 머지되면 서버 이미지가 새로 만들어지고, 서버가 그 이미지를 받아 자동으로 다시 뜹니다.
+`main`에 머지되면 서버 이미지가 새로 만들어지고, GitHub Actions가 EC2에 SSH로 접속해 그 이미지로 서버를 다시 띄웁니다.
 
 ```
-main에 머지 → CI(빌드+테스트) 통과 → CD: 이미지 2개를 GHCR에 올림 (latest, 커밋 SHA 태그)
+main에 머지 → CI(빌드+테스트) 통과 → CD publish: 이미지 2개를 GHCR에 올림 (latest, 커밋 SHA 태그)
                                               ↓
-                       서버의 updater가 1분마다 확인 → 바뀐 서버만 새 이미지로 다시 띄움
+              CD deploy: compose.yaml, deploy.sh를 EC2로 복사 → deploy.sh <SHA> → 두 서버가 응답하면 성공
 ```
 
 | 파일 | 역할 |
 |---|---|
-| `.github/workflows/cd.yml` | `main`의 CI가 통과하면 jar를 만들고 이미지를 GHCR에 올린다 |
+| `.github/workflows/cd.yml` | `main`의 CI가 통과하면 이미지를 GHCR에 올리고 EC2에 배포한다 |
 | `server-api/Dockerfile`, `server-chat/Dockerfile` | jar를 담는 이미지 |
 | `server-*/src/main/resources/application-prod.yaml` | 운영 프로필. DB·Redis·JWT 키를 환경 변수로 받는다 |
-| `deploy/compose.yaml` | 서버 2개 + MySQL + Redis + updater |
-| `deploy/.env.example` | 서버에 둘 비밀 값의 예시 |
+| `deploy/compose.yaml` | 서버 2개 + MySQL + Redis |
+| `deploy/deploy.sh` | EC2에서 이미지를 받아 다시 띄우고, 서버가 뜨는지 확인한다. 롤백에도 쓴다 |
+| `deploy/.env.example` | EC2에 둘 비밀 값의 예시 |
 
 <br>
 
-## 1. 처음 한 번: 서버(또는 내 PC) 준비
+## 1. 처음 한 번: EC2 준비
 
-> Docker가 필요합니다. 이 폴더(`deploy/`)만 있으면 되고, 소스 코드나 JDK는 필요 없습니다.
+### EC2
+
+- **x86_64** 인스턴스를 씁니다. 이미지를 amd64로만 만들어서 Graviton(ARM, `t4g` 등)에서는 뜨지 않습니다.
+- MySQL, Redis, Java 서버 2개가 함께 뜨므로 메모리는 4GB 이상을 권합니다.
+- 탄력적 IP를 붙입니다. 없으면 껐다 켤 때 주소가 바뀌어 배포가 실패합니다.
+- 보안 그룹 인바운드로 `22`(SSH), `8080`(server-api), `8081`(server-chat)을 엽니다. GitHub Actions의 IP는 계속 바뀌어서 `22`를 내 IP로만 제한하면 배포가 막힙니다. 비밀번호 로그인은 끄고 키로만 접속합니다.
+- Docker와 Compose 플러그인을 설치하고, 접속 계정이 `sudo` 없이 `docker`를 쓰게 합니다.
 
 ```bash
-cd deploy
-cp .env.example .env
-# .env를 열어 DB_ROOT_PASSWORD, DB_PASSWORD, JWT_SECRET_KEY를 채운다
-# JWT_SECRET_KEY 만들기: openssl rand -base64 32
-docker compose up -d
+sudo usermod -aG docker $USER   # 다시 접속하면 적용된다
+docker compose version          # 확인
 ```
 
-- server-api는 `8080`, server-chat은 `8081`에서 열립니다. 로컬에서 `bootRun`으로 띄운 서버와 겹치면 `.env`의 `API_PORT`, `CHAT_PORT`를 바꿉니다.
-- MySQL과 Redis는 밖으로 포트를 열지 않습니다. 데이터는 Docker 볼륨(`kift_mysql-data`, `kift_redis-data`)에 남아 재시작해도 유지됩니다.
-- 처음 켤 때 server-chat이 한 번 실패하고 다시 뜹니다. server-api가 테이블을 만들기 전에 검사(`validate`)하기 때문이며, `restart: unless-stopped`로 곧 정상이 됩니다.
-- 운영 프로필에서는 개발용 계정(`user1`, `admin1`)을 만들지 않습니다. 회원가입으로 계정을 만듭니다.
+### .env
+
+EC2의 `~/kift/.env`에 직접 만듭니다. 배포할 때 이 파일에서 바뀌는 값은 `IMAGE_TAG`뿐입니다.
+
+```bash
+mkdir -p ~/kift && cd ~/kift
+nano .env        # .env.example의 내용을 붙여 넣고 값을 채운다
+chmod 600 .env
+```
+
+JWT 키는 `openssl rand -base64 32`로 만듭니다.
+
+### GitHub Secrets
+
+배포 전용 SSH 키를 새로 만들고, 공개 키(`kift-deploy.pub`)를 EC2의 `~/.ssh/authorized_keys`에 한 줄로 추가합니다. 개인 키는 git에 올리지 않습니다.
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/kift-deploy -C kift-cd   # 암호(passphrase)는 비워 둔다
+```
+
+저장소 **Settings → Secrets and variables → Actions**에 등록합니다.
+
+| 이름 | 값 |
+|---|---|
+| `EC2_HOST` | 탄력적 IP 또는 도메인 |
+| `EC2_USER` | 접속 계정 (Ubuntu는 `ubuntu`, Amazon Linux는 `ec2-user`) |
+| `EC2_SSH_KEY` | 개인 키 `kift-deploy` 파일의 내용 전체 |
+| `EC2_KNOWN_HOSTS` | `ssh-keyscan -t ed25519 <EC2_HOST>`의 출력. `EC2_HOST`와 같은 주소로 실행한다 |
 
 ### GHCR 패키지 공개
 
-updater는 로그인 없이 이미지를 받습니다. CD가 처음 돈 뒤 GitHub 조직의 **Packages**에서 `kift-server-api`, `kift-server-chat`을 열고 **Package settings → Change visibility → Public**으로 바꿔 주세요. 비공개로 두면 `docker compose pull`이 실패합니다.
+EC2는 로그인 없이 이미지를 받습니다. CD가 처음 돈 뒤 GitHub 조직의 **Packages**에서 `kift-server-api`, `kift-server-chat`을 열고 **Package settings → Change visibility → Public**으로 바꿔 주세요. 비공개면 deploy 단계가 이미지를 받다가 실패합니다. 공개로 바꾼 뒤 Actions에서 **Re-run failed jobs**를 누르면 됩니다.
+
+### 알아 둘 동작
+
+- MySQL과 Redis는 밖으로 포트를 열지 않습니다. 데이터는 Docker 볼륨(`kift_mysql-data`, `kift_redis-data`)에 남아 재시작해도 유지됩니다.
+- 처음 켤 때 server-chat이 한 번 실패하고 다시 뜹니다. server-api가 테이블을 만들기 전에 검사(`validate`)하기 때문이며, `restart: unless-stopped`로 곧 정상이 됩니다.
+- 운영 프로필에서는 개발용 계정(`user1`, `admin1`)을 만들지 않습니다. 회원가입으로 계정을 만듭니다.
 
 <br>
 
@@ -45,29 +79,27 @@ updater는 로그인 없이 이미지를 받습니다. CD가 처음 돈 뒤 GitH
 
 `develop` → `main` PR을 머지하면 끝입니다. 진행 상황은 GitHub **Actions** 탭의 CI → CD 순서로 볼 수 있습니다.
 
+- 두 서버가 5분 안에 응답하지 않으면 CD가 실패하고, Actions 로그에 뜨지 않은 서버의 마지막 로그 80줄이 나옵니다. 자동으로 롤백하지는 않습니다.
+- 서버를 다시 띄우는 동안 잠깐 접속이 끊깁니다.
 - 수동 배포: Actions → CD → **Run workflow** (`main`만 허용)
-- 배포 확인: `docker compose ps`, `docker compose logs -f server-api`
+- EC2에서 확인: `cd ~/kift` 후 `docker compose ps`, `docker compose logs -f server-api`
 
 <br>
 
 ## 3. 롤백
 
-이미지는 커밋 SHA 태그로도 올라갑니다. `.env`에 이전 버전의 SHA를 넣고 다시 띄웁니다.
+EC2에서 이전 커밋의 SHA로 `deploy.sh`를 실행합니다. 이전 SHA는 CD 로그의 `배포: <이전> -> <새 버전>` 줄에 있습니다.
 
 ```bash
-# .env
-IMAGE_TAG=<이전 커밋 SHA 40자리>
-
-docker compose up -d server-api server-chat
+bash ~/kift/deploy.sh <이전 커밋 SHA 40자리>
 ```
 
-다시 최신을 따라가려면 `IMAGE_TAG` 줄을 지우고 같은 명령을 실행합니다.
+다음에 `main`에 머지하면 다시 최신 버전이 배포됩니다.
 
 <br>
 
 ## 4. 알아둘 점
 
 - **스키마**: 운영은 `ddl-auto: update`입니다. 테이블·컬럼 추가는 반영되지만, 컬럼 삭제나 이름 변경은 반영되지 않습니다. 이런 변경이 생기면 Flyway 같은 스키마 관리 도구를 들이는 것을 권합니다.
-- **재고 방식**: 운영은 `conditional-update`로 초과 판매를 막습니다. `.env`의 `ORDER_STOCK_STRATEGY`로 바꿀 수 있습니다.
-- **updater**: `docker.sock`을 받아 Docker를 직접 다룹니다. 이 compose 안의 서버 2개만 갱신합니다.
-- **서버를 구하면**: updater를 지우고, `cd.yml` 끝에 SSH로 접속해 `docker compose pull && docker compose up -d`를 실행하는 단계를 붙이면 배포가 즉시 반영됩니다.
+- **재고 방식**: 운영은 낙관적 락 + 재시도(`optimistic` + `optimistic-retry`)로 초과 판매를 막습니다. `.env`의 `ORDER_STOCK_STRATEGY`와 `ORDER_ENTRY`로 바꿀 수 있고, 두 값은 반드시 같이 바꿉니다.
+- **디스크**: 배포할 때마다 이미지가 쌓입니다. 부족해지면 EC2에서 `docker image prune -a`로 쓰지 않는 이미지를 지웁니다. 롤백할 이미지는 GHCR에서 다시 받습니다.
