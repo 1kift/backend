@@ -1,0 +1,11 @@
+<!-- eval은 Spring Boot 없이 돈다. 설정이 없으면 logback이 DEBUG로 찍어 Redis 명령마다 로그가 쏟아진다. -->
+<configuration>
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} %-5level [%thread] %logger{0} - %msg%n</pattern>
+        </encoder>
+    </appender>
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>

@@ -1,0 +1,54 @@
+chat:
+  history:
+    max-size: 200
+    fetch-size: 30 #최초 접속했을 떄 채팅을 볼 수 있는 갯수
+    max-age-hours: 24
+  rate-limit:
+    window: 5s # 메시지를 보낼 때마다 직전 5초를 살펴봄
+    max-messages: 10 # 그 시간 동안 한 사람이 보낼 수 있는 최대 개수
+  # AI 판별 (docs/chat/04-connect.md). 켜려면 CHAT_MODERATION_ENABLED=true와 GMS_BASE_URL, GMS_KEY가 필요하다.
+  moderation:
+    enabled: ${CHAT_MODERATION_ENABLED:false}
+    base-url: ${GMS_BASE_URL:}
+    api-key: ${GMS_KEY:}
+    model: claude-haiku-5-5
+    batch-size: 50
+    workers: 4
+
+spring:
+  application:
+    name: server-chat
+
+  config:
+    import:
+      - optional:file:../.env[.properties]
+      - optional:file:./.env[.properties]
+
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    jdbc-url: jdbc:mysql://localhost:3306/kift
+    username: root
+    password: root
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+
+  data:
+    redis:
+      host: localhost
+      port: 16379
+      connect-timeout: 3s
+      timeout: 3s
+
+server:
+  port: 8081
+  address: 0.0.0.0
+
+kift:
+  jwt:
+    # server-api 와 같은 값이어야 server-api 가 발급한 토큰을 검증할 수 있다.
+    access-exp-min: 10
+    refresh-exp-min: 360
+    secret-key: ${JWT_SECRET_KEY:bqQLOAuUrXT8c6iVcrfqlqQBH45aRATCiu11bhadcVw=}

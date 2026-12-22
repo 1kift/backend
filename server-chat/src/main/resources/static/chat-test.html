@@ -1,0 +1,377 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>Kift 채팅 테스트 V3</title>
+
+    <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7.2.0/bundles/stomp.umd.min.js"></script>
+
+    <style>
+        body {
+            max-width: 700px;
+            margin: 40px auto;
+            font-family: sans-serif;
+        }
+
+        #messages {
+            height: 400px;
+            overflow-y: auto;
+            border: 1px solid #ccc;
+            padding: 15px;
+            margin: 15px 0;
+            background: #f5f5f5;
+            overflow-wrap: anywhere;
+        }
+
+        #messages div {
+            margin-bottom: 8px;
+        }
+
+        input, button {
+            padding: 10px;
+        }
+
+        #content {
+            width: 50%;
+        }
+
+        #error {
+            color: red;
+        }
+    </style>
+</head>
+
+<body>
+
+<h2>Kift 채팅 테스트 V3</h2>
+
+<p id="serverInfo"></p>
+<p id="status">연결 대기 중</p>
+
+<button onclick="connect()">연결</button>
+<button onclick="disconnect()">연결 해제</button>
+
+<hr>
+
+<!-- server-api 로그인으로 받은 access 토큰. 비워 두면 읽기 전용으로 접속한다. 바꾼 뒤에는 연결 해제 후 다시 연결한다. -->
+<input id="token" placeholder="access 토큰 (비우면 읽기 전용)" style="width: 60%">
+
+<p id="error"></p>
+<p id="count">채팅 개수: 0</p>
+
+<div id="messages"></div>
+
+<input id="content" placeholder="채팅 내용을 입력하세요" maxlength="255">
+
+<button id="sendButton" onclick="sendMessage()" disabled>
+    전송
+</button>
+
+<script>
+    // 1. 기본 설정
+    const MAX_MESSAGES = 200;
+
+    const messages = new Map();
+    const pendingMessages = new Map();
+    const pendingVisibility = [];
+
+    let loadingHistory = false;
+    let connectionVersion = 0;
+
+    const messageBox = document.getElementById("messages");
+    const statusBox = document.getElementById("status");
+    const errorBox = document.getElementById("error");
+    const sendButton = document.getElementById("sendButton");
+
+    document.getElementById("serverInfo").textContent =
+        "서버: " + location.host;
+
+    // 2. STOMP 클라이언트 생성
+    const protocol =
+        location.protocol === "https:" ? "wss" : "ws";
+
+    const client = new StompJs.Client({
+        brokerURL: `${protocol}://${location.host}/ws/chat`,
+        reconnectDelay: 3000
+    });
+
+    // 접속(재접속 포함)할 때마다 입력된 토큰을 CONNECT 헤더에 싣는다.
+    client.beforeConnect = function () {
+        const token = document.getElementById("token").value.trim();
+
+        client.connectHeaders = token
+            ? { Authorization: "Bearer " + token }
+            : {};
+    };
+
+    // 3. 최초 연결 및 재접속 성공
+    client.onConnect = async function () {
+
+        const version = ++connectionVersion;
+
+        loadingHistory = true;
+
+        messages.clear();
+        pendingMessages.clear();
+        pendingVisibility.length = 0;
+        messageBox.replaceChildren();
+        updateCount();
+
+        sendButton.disabled = true;
+        errorBox.textContent = "";
+        statusBox.textContent = "이전 채팅 불러오는 중";
+
+        // 기록을 불러오는 중에 받은 가림·숨김도 병합 직후 순서대로 반영한다.
+        client.subscribe("/topic/chat/events", function (frame) {
+            const event = JSON.parse(frame.body);
+            if (loadingHistory) {
+                pendingVisibility.push(event);
+            } else {
+                applyVisibility(event);
+            }
+        });
+
+        // 실시간 채팅 구독
+        client.subscribe("/topic/chat", function (frame) {
+
+            const message = JSON.parse(frame.body);
+
+            if (loadingHistory) {
+                putMessage(pendingMessages, message);
+            } else {
+                appendMessage(message);
+            }
+        });
+
+        // 개인 오류 메시지 구독
+        client.subscribe("/user/queue/errors", function (frame) {
+
+            const error = JSON.parse(frame.body);
+
+            errorBox.textContent =
+                error.code + ": " + error.message;
+        });
+
+        // 이전 채팅 조회
+        try {
+            const history = await loadHistory();
+
+            if (version !== connectionVersion || !client.connected) {
+                return;
+            }
+
+            history.forEach(appendMessage);
+
+            statusBox.textContent = "연결 완료";
+
+        } catch (error) {
+
+            if (version !== connectionVersion || !client.connected) {
+                return;
+            }
+
+            statusBox.textContent =
+                "연결 완료 (이전 채팅 조회 실패)";
+
+            errorBox.textContent =
+                "채팅 내역을 불러오지 못했습니다.";
+
+        } finally {
+
+            if (version === connectionVersion && client.connected) {
+
+                pendingMessages.forEach(appendMessage);
+                pendingMessages.clear();
+                pendingVisibility.forEach(applyVisibility);
+                pendingVisibility.length = 0;
+
+                loadingHistory = false;
+                sendButton.disabled = false;
+            }
+        }
+    };
+
+    // 4. 연결 끊김 처리
+    client.onWebSocketClose = function () {
+
+        connectionVersion++;
+
+        loadingHistory = false;
+        pendingMessages.clear();
+        pendingVisibility.length = 0;
+
+        sendButton.disabled = true;
+
+        statusBox.textContent = client.active
+            ? "연결 끊김 - 재접속 대기 중"
+            : "연결 해제";
+    };
+
+    // 5. STOMP 오류 처리
+    client.onStompError = function (frame) {
+
+        errorBox.textContent =
+            frame.headers["message"] || "STOMP 오류 발생";
+    };
+
+    // 6. WebSocket 연결
+    function connect() {
+
+        if (!client.active) {
+            statusBox.textContent = "연결 중";
+            client.activate();
+        }
+    }
+
+    // 7. WebSocket 연결 해제
+    async function disconnect() {
+
+        connectionVersion++;
+        sendButton.disabled = true;
+
+        await client.deactivate();
+
+        statusBox.textContent = "연결 해제";
+    }
+
+    // 8. 이전 채팅 조회 API
+    async function loadHistory() {
+
+        const response = await fetch(
+            "/api/v1/chats",
+            {
+                cache: "no-store",
+                signal: AbortSignal.timeout(5000)
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error("채팅 조회 실패");
+        }
+
+        const result = await response.json();
+
+        if (!result.success || !Array.isArray(result.data)) {
+            throw new Error("잘못된 채팅 조회 응답");
+        }
+
+        return result.data;
+    }
+
+    // 9. 중복 제거 및 최대 개수 제한
+    function putMessage(target, message) {
+
+        if (!message.chatId || target.has(message.chatId)) {
+            return false;
+        }
+
+        target.set(message.chatId, message);
+
+        if (target.size > MAX_MESSAGES) {
+
+            const oldestChatId = target.keys().next().value;
+
+            target.delete(oldestChatId);
+        }
+
+        return true;
+    }
+
+    function renderMessage(message) {
+        message.element.textContent =
+            `[${message.createdAt}] ` +
+            `${message.nickname}: ${message.content}`;
+    }
+
+    function applyVisibility({chatId, eventType}) {
+        const message = messages.get(chatId);
+        if (!message) return;
+        if (eventType === "CHAT_HIDDEN") {
+            messages.delete(chatId);
+            message.element.remove();
+            updateCount();
+        } else if (eventType === "CHAT_MASKED") {
+            message.content = "****";
+            renderMessage(message);
+        }
+    }
+
+    // 10. 화면에 채팅 추가
+    function appendMessage(message) {
+
+        if (!putMessage(messages, message)) {
+            return;
+        }
+
+        message.element = document.createElement("div");
+        renderMessage(message);
+        messageBox.appendChild(message.element);
+
+        while (messageBox.children.length > MAX_MESSAGES) {
+            messageBox.firstElementChild.remove();
+        }
+
+        updateCount();
+
+        messageBox.scrollTop = messageBox.scrollHeight;
+    }
+
+    // 11. 현재 채팅 개수 표시
+    function updateCount() {
+
+        document.getElementById("count").textContent =
+            "채팅 개수: " + messages.size;
+    }
+
+    // 12. 채팅 전송
+    function sendMessage() {
+
+        if (!client.connected || loadingHistory) {
+            return;
+        }
+
+        const content =
+            document.getElementById("content").value.trim();
+
+        if (!content) {
+
+            errorBox.textContent =
+                "채팅 내용을 입력하세요.";
+
+            return;
+        }
+
+        errorBox.textContent = "";
+
+        client.publish({
+            destination: "/app/chat/send",
+
+            headers: {
+                "content-type": "application/json"
+            },
+
+            body: JSON.stringify({
+                content: content
+            })
+        });
+
+        document.getElementById("content").value = "";
+    }
+
+    // 13. Enter 키로 채팅 전송
+    document.getElementById("content")
+        .addEventListener("keydown", function (event) {
+
+            if (event.key === "Enter" && !event.isComposing) {
+                sendMessage();
+            }
+        });
+
+    // 페이지 진입 시 자동 연결
+    connect();
+
+</script>
+
+</body>
+</html>

@@ -1,0 +1,25 @@
+# 운영(배포) 프로필. SPRING_PROFILES_ACTIVE=prod 로 켠다 (deploy/compose.yaml).
+# application.yaml 위에 덮어쓴다. 비밀 값은 기본값 없이 환경 변수로만 받는다.
+spring:
+  datasource:
+    jdbc-url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT:6379}
+  jpa:
+    hibernate:
+      # 기본 설정의 create는 켤 때마다 테이블을 지운다. 운영에서는 데이터를 지키도록 update를 쓴다.
+      # 스키마 관리 도구(Flyway 등)를 들이면 validate로 바꾼다.
+      ddl-auto: ${JPA_DDL_AUTO:update}
+
+kift:
+  jwt:
+    secret-key: ${JWT_SECRET_KEY}
+  order:
+    # 기본값 no-lock은 초과 판매를 재현하는 방식이다. 운영에서는 부하 테스트로 고른 낙관적 락 + 재시도를 쓴다 (docs/order/99-benchmark.md).
+    # 두 값은 반드시 같이 바꾼다. optimistic만 켜면 버전 충돌 때 재시도하지 않는다.
+    stock-strategy: ${ORDER_STOCK_STRATEGY:optimistic}
+    entry: ${ORDER_ENTRY:optimistic-retry}

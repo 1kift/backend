@@ -91,9 +91,6 @@ cmake-build-*/
 # File-based project format
 *.iws
 
-# IntelliJ
-out/
-
 # mpeltonen/sbt-idea plugin
 .idea_modules/
 
@@ -265,3 +262,14 @@ gradle-app.setting
 *.hprof
 
 # End of https://www.toptal.com/developers/gitignore/api/java,intellij,windows,macos,gradle
+
+### Env ###
+.env
+
+### Bench ###
+# k6 부하 테스트 결과 (수치는 docs/order/99-benchmark.md로 옮긴다)
+bench/results/
+
+### Deploy ###
+# 운영 관리자 계정이 들어 있는 초기 데이터 (deploy/README.md)
+deploy/mysql/init/02-users.sql

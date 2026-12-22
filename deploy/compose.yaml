@@ -1,0 +1,112 @@
+# 배포용 compose. 서버 2개 + MySQL + Redis. CD가 EC2로 복사해 deploy.sh로 띄운다.
+# 사용법은 deploy/README.md를 본다. 값은 같은 폴더의 .env(git에 올리지 않음)에서 읽는다.
+name: kift
+
+x-server-env: &server-env
+  SPRING_PROFILES_ACTIVE: prod
+  DB_URL: jdbc:mysql://mysql:3306/kift
+  DB_USERNAME: kift
+  DB_PASSWORD: ${DB_PASSWORD:?deploy/.env에 DB_PASSWORD를 넣어 주세요}
+  REDIS_HOST: redis
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:?deploy/.env에 JWT_SECRET_KEY를 넣어 주세요}
+  TZ: Asia/Seoul
+
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?deploy/.env에 DB_ROOT_PASSWORD를 넣어 주세요}
+      MYSQL_DATABASE: kift
+      MYSQL_USER: kift
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      TZ: Asia/Seoul
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # 데이터 볼륨이 비어 있을 때(처음 켤 때) 한 번만 실행되어 테이블을 만든다.
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+    # 포트를 열지 않는다. 서버 컨테이너끼리만 mysql:3306으로 접속한다.
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    image: redis:7.4
+    restart: unless-stopped
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  server-api:
+    image: ${IMAGE_PREFIX:-ghcr.io/1kift}/kift-server-api:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      <<: *server-env
+      PORTONE_API_SECRET: ${PORTONE_API_SECRET:-}
+      # 빈 값이면 서버가 켜지지 않는다 (Empty key). 없으면 application.yaml과 같은 임시 값을 쓰고, 웹훅 검증만 실패한다.
+      PORTONE_WEBHOOK_SECRET: ${PORTONE_WEBHOOK_SECRET:-test}
+      # 재고 방식. 두 값은 반드시 같이 바꾼다 (조합은 docs/order/README.md 5절).
+      ORDER_STOCK_STRATEGY: ${ORDER_STOCK_STRATEGY:-optimistic}
+      ORDER_ENTRY: ${ORDER_ENTRY:-optimistic-retry}
+    ports:
+      - "${API_PORT:-8080}:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  server-chat:
+    image: ${IMAGE_PREFIX:-ghcr.io/1kift}/kift-server-chat:${IMAGE_TAG:-latest}
+    # 테이블을 만들지 않고 검사(validate)만 한다. 테이블은 mysql/init의 SQL이 만든다.
+    # 엔티티에 추가된 테이블·컬럼을 server-api(update)가 아직 반영하지 않았으면 실패하고, 재시작하며 기다린다.
+    restart: unless-stopped
+    environment:
+      <<: *server-env
+      CHAT_MODERATION_ENABLED: ${CHAT_MODERATION_ENABLED:-false}
+      GMS_BASE_URL: ${GMS_BASE_URL:-}
+      GMS_KEY: ${GMS_KEY:-}
+    ports:
+      - "${CHAT_PORT:-8081}:8081"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      server-api:
+        condition: service_started
+
+  # https://api.1kift.com을 받아 두 서버로 나눠 보낸다. 인증서는 처음 한 번 init-cert.sh로 발급한다.
+  nginx:
+    image: nginx:1.28
+    restart: unless-stopped
+    command: ["sh", "/start.sh"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/start.sh:/start.sh:ro
+      - letsencrypt:/etc/letsencrypt:ro
+      - certbot-webroot:/var/www/certbot:ro
+
+  # 12시간마다 확인해서 만료가 30일 안으로 남은 인증서를 갱신한다.
+  certbot:
+    image: certbot/certbot:v5.1.0
+    restart: unless-stopped
+    entrypoint: ["sh", "-c", "trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot; sleep 12h & wait $$!; done"]
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - certbot-webroot:/var/www/certbot
+
+volumes:
+  mysql-data:
+  redis-data:
+  letsencrypt:
+  certbot-webroot:

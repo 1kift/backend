@@ -1,0 +1,15 @@
+# 운영(배포) 프로필. SPRING_PROFILES_ACTIVE=prod 로 켠다 (deploy/compose.yaml).
+# application.yaml 위에 덮어쓴다. 비밀 값은 기본값 없이 환경 변수로만 받는다.
+spring:
+  datasource:
+    jdbc-url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT:6379}
+
+kift:
+  jwt:
+    secret-key: ${JWT_SECRET_KEY}

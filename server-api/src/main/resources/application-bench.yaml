@@ -1,0 +1,38 @@
+# 부하 테스트(k6) 전용 프로필. bench/run.sh가 방식별 프로퍼티와 함께 켠다.
+# 실행 방법과 조건은 bench/README.md, docs/order/benchmark-plan.md 참고.
+
+spring:
+  jpa:
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: false
+
+# 실행 중 지표를 읽는다: hikaricp.connections.active/pending, tomcat.threads.busy, process.cpu.usage
+management:
+  endpoints:
+    web:
+      exposure:
+        exclude: ""
+        include: health,metrics
+
+server:
+  tomcat:
+    # tomcat.threads.busy 지표는 Tomcat MBean 등록을 켜야 나온다.
+    mbeanregistry:
+      enabled: true
+
+logging:
+  level:
+    org.hibernate.SQL: warn
+
+kift:
+  order:
+    # 결제 없는 주문은 1분 뒤 만료되고 재고가 돌아온다. 측정 뒤 정확성(주문 수 = 재고)을 확인하기 전에
+    # 재고가 돌아오면 안 되므로 bench에서는 끈다.
+    expiration:
+      enabled: false
+  bench:
+    # BenchDataInitializer가 만드는 사용자 수와 이벤트 재고. k6의 USERS는 이 값 이하로 쓴다.
+    users: 1000
+    stock: 10
