@@ -13,7 +13,7 @@ spring:
     hibernate:
       # 기본 설정의 create는 켤 때마다 테이블을 지운다. 운영에서는 데이터를 지키도록 update를 쓴다.
       # 스키마 관리 도구(Flyway 등)를 들이면 validate로 바꾼다.
-      ddl-auto: ${JPA_DDL_AUTO:none}
+      ddl-auto: ${JPA_DDL_AUTO:update}
 
 kift:
   jwt:
