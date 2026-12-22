@@ -11,8 +11,8 @@
 | 2 | DB 락: 비관적 락 → 낙관적 락 → 조건부 UPDATE | ✅ 완료 | 02-db-lock.md |
 | 3 | Redis 분산 락: Lettuce 스핀 락 → Redisson | ✅ 완료 | 03-redis-lock.md |
 | 4 | Redis 원자 연산: DECR → Lua 스크립트 | ✅ 완료 | 04-redis-atomic.md |
-| 5 | 대기열 / Kafka 비동기 처리 등 (부하 테스트 결과로 결정) | ⏸ 보류 | 05-*.md |
-| 부하 테스트 | k6로 2~4단계 9개 방식을 500명/1000명 동시 요청에서 비교 (5단계보다 먼저) | 🛠 준비 완료 (미실행) | [benchmark-plan.md](benchmark-plan.md) → 99-benchmark.md |
+| 5 | 대기열 / Kafka 비동기 처리 등 (부하 테스트 결과로 결정) | ⏸ 도입하지 않음 | [99-benchmark.md](99-benchmark.md) 8절 |
+| 부하 테스트 | k6로 2~4단계 9개 방식을 500명/1000명 동시 요청에서 비교 (5단계보다 먼저) | ✅ 완료 | [99-benchmark.md](99-benchmark.md) ([계획](benchmark-plan.md)) |
 
 ## 각 단계 공통 작업 순서
 1. `StockReserver`의 새 구현체를 `server-api/.../order/stock/`에 추가한다.
@@ -158,6 +158,13 @@
 - 보류한 이유: 재고가 항상 1~10개다. 4단계 Lua가 이미 DB로 가는 요청을 재고 수로 제한한다. 대기열은 트래픽 폭주를 견디기 위한 기술이라, 측정된 병목 없이 넣으면 근거가 약하다 (사용자 결정).
 - 부하 테스트를 먼저 하고, 결과를 [benchmark-plan.md](benchmark-plan.md) 7절 판단 기준에 대입해 5단계를 정한다.
 - 부하 테스트 계획은 `benchmark-plan.md`에 있다. 진행할 때 이 문서부터 읽는다.
+
+### 부하 테스트 결과와 5단계 결정 (2026-12-20): 도입하지 않음
+- 9개 방식 모두 주문 10 = 재고 10 (설정 실험 포함 124회). 503 0건.
+- 1000명에서 응답 시간 목표를 만족한 방식: 비관적 락, 낙관적 락 + 재시도, Redis DECR, Redis Lua. 최종 선택은 **낙관적 락 + 재시도**(p95 320ms 이하), 대안은 Redis Lua.
+- 5단계를 넣지 않는 이유: 1000명까지 대기열이나 Kafka로 풀 병목이 측정되지 않았다.
+- 운영 기본값 `conditional-update`는 1000명에서 경계선이었다 (p95 488~564ms). 운영 설정은 아직 바꾸지 않았다.
+- 남은 문제: 1000명이 동시에 새로 연결하면 일부 요청이 앱에 닿지 못하고 타임아웃됐다. 재고 방식과 무관하고 근본 원인은 모른다. 자세한 내용은 [99-benchmark.md](99-benchmark.md).
 
 ### 이후 단계 공통 고려사항
 - 1인 1개 제한: 계정 기준으로 `(user_id, active_event_id)` 유니크 제약을 쓴다. 자세한 내용은 [one-order-per-user.md](one-order-per-user.md).
