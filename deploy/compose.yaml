@@ -82,6 +82,31 @@ services:
       server-api:
         condition: service_started
 
+  # https://api.1kift.com을 받아 두 서버로 나눠 보낸다. 인증서는 처음 한 번 init-cert.sh로 발급한다.
+  nginx:
+    image: nginx:1.28
+    restart: unless-stopped
+    command: ["sh", "/start.sh"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/start.sh:/start.sh:ro
+      - letsencrypt:/etc/letsencrypt:ro
+      - certbot-webroot:/var/www/certbot:ro
+
+  # 12시간마다 확인해서 만료가 30일 안으로 남은 인증서를 갱신한다.
+  certbot:
+    image: certbot/certbot:v5.1.0
+    restart: unless-stopped
+    entrypoint: ["sh", "-c", "trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot; sleep 12h & wait $$!; done"]
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - certbot-webroot:/var/www/certbot
+
 volumes:
   mysql-data:
   redis-data:
+  letsencrypt:
+  certbot-webroot:

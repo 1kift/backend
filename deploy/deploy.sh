@@ -58,4 +58,13 @@ wait_for() {
 wait_for server-api "$(env_value API_PORT 8080)"
 wait_for server-chat "$(env_value CHAT_PORT 8081)"
 
+# conf.d만 바뀌면 컨테이너는 그대로라서 새 설정을 직접 읽게 한다. 설정이 틀리면 nginx는 이전 설정으로 계속 동작하고 배포는 실패한다.
+if docker compose exec -T nginx test -f /etc/letsencrypt/live/api.1kift.com/fullchain.pem; then
+  docker compose exec -T nginx nginx -t
+  docker compose exec -T nginx nginx -s reload
+  echo "nginx 정상"
+else
+  echo "HTTPS 인증서가 없어 nginx가 기다리고 있습니다. bash ~/kift/init-cert.sh를 실행해 주세요."
+fi
+
 echo "배포 완료: $TAG"

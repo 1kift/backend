@@ -5,7 +5,7 @@
 ```
 main에 머지 → CI(빌드+테스트) 통과 → CD publish: 이미지 2개를 GHCR에 올림 (latest, 커밋 SHA 태그)
                                               ↓
-              CD deploy: compose.yaml, deploy.sh, mysql/을 EC2로 복사 → deploy.sh <SHA> → 두 서버가 응답하면 성공
+              CD deploy: compose.yaml, 스크립트, mysql/, nginx/를 EC2로 복사 → deploy.sh <SHA> → 두 서버가 응답하면 성공
 ```
 
 | 파일 | 역할 |
@@ -13,8 +13,11 @@ main에 머지 → CI(빌드+테스트) 통과 → CD publish: 이미지 2개를
 | `.github/workflows/cd.yml` | `main`의 CI가 통과하면 이미지를 GHCR에 올리고 EC2에 배포한다 |
 | `server-api/Dockerfile`, `server-chat/Dockerfile` | jar를 담는 이미지 |
 | `server-*/src/main/resources/application-prod.yaml` | 운영 프로필. DB·Redis·JWT 키를 환경 변수로 받는다 |
-| `deploy/compose.yaml` | 서버 2개 + MySQL + Redis |
+| `deploy/compose.yaml` | 서버 2개 + MySQL + Redis + Nginx + certbot |
 | `deploy/mysql/init/01-schema.sql` | 테이블을 만드는 SQL. MySQL 볼륨이 비어 있을 때 한 번만 실행된다 |
+| `deploy/nginx/conf.d/api.1kift.com.conf` | HTTPS를 받아 두 서버로 나눠 보내는 Nginx 설정 |
+| `deploy/nginx/start.sh` | nginx 컨테이너의 시작 명령. 인증서가 생길 때까지 기다린다 |
+| `deploy/init-cert.sh` | HTTPS 인증서를 처음 한 번 발급한다 |
 | `deploy/deploy.sh` | EC2에서 이미지를 받아 다시 띄우고, 서버가 뜨는지 확인한다. 롤백에도 쓴다 |
 | `deploy/.env.example` | EC2에 둘 비밀 값의 예시 |
 
@@ -27,7 +30,7 @@ main에 머지 → CI(빌드+테스트) 통과 → CD publish: 이미지 2개를
 - **x86_64** 인스턴스를 씁니다. 이미지를 amd64로만 만들어서 Graviton(ARM, `t4g` 등)에서는 뜨지 않습니다.
 - MySQL, Redis, Java 서버 2개가 함께 뜨므로 메모리는 4GB 이상을 권합니다.
 - 탄력적 IP를 붙입니다. 없으면 껐다 켤 때 주소가 바뀌어 배포가 실패합니다.
-- 보안 그룹 인바운드로 `22`(SSH), `8080`(server-api), `8081`(server-chat)을 엽니다. GitHub Actions의 IP는 계속 바뀌어서 `22`를 내 IP로만 제한하면 배포가 막힙니다. 비밀번호 로그인은 끄고 키로만 접속합니다.
+- 보안 그룹 인바운드로 `22`(SSH), `80`(HTTP, 인증서 확인), `443`(HTTPS)을 엽니다. `8080`, `8081`은 HTTPS로 접속되는 것을 확인한 뒤 닫습니다. GitHub Actions의 IP는 계속 바뀌어서 `22`를 내 IP로만 제한하면 배포가 막힙니다. 비밀번호 로그인은 끄고 키로만 접속합니다.
 - Docker와 Compose 플러그인을 설치하고, 접속 계정이 `sudo` 없이 `docker`를 쓰게 합니다.
 
 ```bash
@@ -67,6 +70,25 @@ ssh-keygen -t ed25519 -f ~/.ssh/kift-deploy -C kift-cd   # 암호(passphrase)는
 ### GHCR 패키지 공개
 
 EC2는 로그인 없이 이미지를 받습니다. CD가 처음 돈 뒤 GitHub 조직의 **Packages**에서 `kift-server-api`, `kift-server-chat`을 열고 **Package settings → Change visibility → Public**으로 바꿔 주세요. 비공개면 deploy 단계가 이미지를 받다가 실패합니다. 공개로 바꾼 뒤 Actions에서 **Re-run failed jobs**를 누르면 됩니다.
+
+### HTTPS 인증서
+
+`api.1kift.com`이 EC2의 IP를 가리키고 `80`, `443`이 열려 있어야 합니다. 첫 배포가 끝난 뒤 EC2에서 한 번 실행합니다. 실행하면 Let's Encrypt 이용 약관에 동의하게 됩니다.
+
+```bash
+bash ~/kift/init-cert.sh --dry-run   # 연습. 실제 발급은 횟수 제한이 있으므로 먼저 확인한다
+bash ~/kift/init-cert.sh
+curl -i https://api.1kift.com/api/v1/events   # 200이면 정상
+```
+
+발급 전에는 nginx가 인증서를 기다리므로 HTTPS로 접속할 수 없습니다. 갱신은 certbot 컨테이너가 자동으로 합니다.
+
+| 요청 경로 | 받는 서버 |
+|---|---|
+| `/ws/chat`, `/api/v1/chats`, `/api/v1/admin/chats` | server-chat (8081) |
+| 그 밖의 모든 경로 | server-api (8080) |
+
+server-chat에 새 경로를 추가하면 `nginx/conf.d/api.1kift.com.conf`에도 추가합니다.
 
 ### 알아 둘 동작
 
