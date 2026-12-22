@@ -23,6 +23,8 @@ services:
       TZ: Asia/Seoul
     volumes:
       - mysql-data:/var/lib/mysql
+      # 데이터 볼륨이 비어 있을 때(처음 켤 때) 한 번만 실행되어 테이블을 만든다.
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
     # 포트를 열지 않는다. 서버 컨테이너끼리만 mysql:3306으로 접속한다.
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
@@ -62,7 +64,8 @@ services:
 
   server-chat:
     image: ${IMAGE_PREFIX:-ghcr.io/1kift}/kift-server-chat:${IMAGE_TAG:-latest}
-    # server-api가 만든 테이블을 검사(validate)한다. 처음 배포할 때 테이블이 아직 없으면 실패하고, 재시작하며 기다린다.
+    # 테이블을 만들지 않고 검사(validate)만 한다. 테이블은 mysql/init의 SQL이 만든다.
+    # 엔티티에 추가된 테이블·컬럼을 server-api(update)가 아직 반영하지 않았으면 실패하고, 재시작하며 기다린다.
     restart: unless-stopped
     environment:
       <<: *server-env

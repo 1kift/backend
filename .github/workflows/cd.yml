@@ -128,10 +128,10 @@ jobs:
           CONFIG
 
       # .env는 EC2에만 있고 건드리지 않는다
-      - name: compose.yaml, deploy.sh 복사
+      - name: compose.yaml, deploy.sh, MySQL 초기 스키마 복사
         run: |
           ssh ec2 'mkdir -p ~/kift'
-          scp deploy/compose.yaml deploy/deploy.sh ec2:kift/
+          scp -r deploy/compose.yaml deploy/deploy.sh deploy/mysql ec2:kift/
 
       - name: 배포하고 서버가 뜨는지 확인
         run: ssh ec2 "bash ~/kift/deploy.sh $SHA"

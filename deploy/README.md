@@ -5,7 +5,7 @@
 ```
 main에 머지 → CI(빌드+테스트) 통과 → CD publish: 이미지 2개를 GHCR에 올림 (latest, 커밋 SHA 태그)
                                               ↓
-              CD deploy: compose.yaml, deploy.sh를 EC2로 복사 → deploy.sh <SHA> → 두 서버가 응답하면 성공
+              CD deploy: compose.yaml, deploy.sh, mysql/을 EC2로 복사 → deploy.sh <SHA> → 두 서버가 응답하면 성공
 ```
 
 | 파일 | 역할 |
@@ -14,6 +14,7 @@ main에 머지 → CI(빌드+테스트) 통과 → CD publish: 이미지 2개를
 | `server-api/Dockerfile`, `server-chat/Dockerfile` | jar를 담는 이미지 |
 | `server-*/src/main/resources/application-prod.yaml` | 운영 프로필. DB·Redis·JWT 키를 환경 변수로 받는다 |
 | `deploy/compose.yaml` | 서버 2개 + MySQL + Redis |
+| `deploy/mysql/init/01-schema.sql` | 테이블을 만드는 SQL. MySQL 볼륨이 비어 있을 때 한 번만 실행된다 |
 | `deploy/deploy.sh` | EC2에서 이미지를 받아 다시 띄우고, 서버가 뜨는지 확인한다. 롤백에도 쓴다 |
 | `deploy/.env.example` | EC2에 둘 비밀 값의 예시 |
 
@@ -70,8 +71,8 @@ EC2는 로그인 없이 이미지를 받습니다. CD가 처음 돈 뒤 GitHub �
 ### 알아 둘 동작
 
 - MySQL과 Redis는 밖으로 포트를 열지 않습니다. 데이터는 Docker 볼륨(`kift_mysql-data`, `kift_redis-data`)에 남아 재시작해도 유지됩니다.
-- 처음 켤 때 server-chat이 한 번 실패하고 다시 뜹니다. server-api가 테이블을 만들기 전에 검사(`validate`)하기 때문이며, `restart: unless-stopped`로 곧 정상이 됩니다.
-- 운영 프로필에서는 개발용 계정(`user1`, `admin1`)을 만들지 않습니다. 회원가입으로 계정을 만듭니다.
+- 테이블은 MySQL을 처음 켤 때 `mysql/init/01-schema.sql`이 만듭니다. 볼륨에 이미 데이터가 있으면 실행되지 않습니다.
+- 운영 프로필에서는 개발용 계정(`user1`, `admin1`)을 만들지 않습니다. 회원가입으로 만들거나, `mysql/init/02-users.sql`로 처음 켤 때 넣습니다. 이 파일은 관리자 계정이 들어 있어 git에 올리지 않으므로, 첫 배포 전에 EC2의 `~/kift/mysql/init/`에 직접 복사합니다.
 
 <br>
 
@@ -100,6 +101,6 @@ bash ~/kift/deploy.sh <이전 커밋 SHA 40자리>
 
 ## 4. 알아둘 점
 
-- **스키마**: 운영은 `ddl-auto: update`입니다. 테이블·컬럼 추가는 반영되지만, 컬럼 삭제나 이름 변경은 반영되지 않습니다. 이런 변경이 생기면 Flyway 같은 스키마 관리 도구를 들이는 것을 권합니다.
+- **스키마**: 처음에는 `deploy/mysql/init/01-schema.sql`로 테이블을 만들고, 그 뒤에는 `ddl-auto: update`가 바뀐 부분을 반영합니다. 엔티티를 바꾸면 이 SQL도 같이 고칩니다. 테이블·컬럼 추가는 반영되지만, 컬럼 삭제나 이름 변경은 반영되지 않습니다. 이런 변경이 생기면 Flyway 같은 스키마 관리 도구를 들이는 것을 권합니다.
 - **재고 방식**: 운영은 낙관적 락 + 재시도(`optimistic` + `optimistic-retry`)로 초과 판매를 막습니다. `.env`의 `ORDER_STOCK_STRATEGY`와 `ORDER_ENTRY`로 바꿀 수 있고, 두 값은 반드시 같이 바꿉니다.
 - **디스크**: 배포할 때마다 이미지가 쌓입니다. 부족해지면 EC2에서 `docker image prune -a`로 쓰지 않는 이미지를 지웁니다. 롤백할 이미지는 GHCR에서 다시 받습니다.
