@@ -147,6 +147,36 @@ erDiagram
 | 주제                                 | 문제 | 해결 | 결과 |
 |------------------------------------|---|---|---|
 | [선착순 재고 동시성](docs/order/README.md) | 재고 5개에 100명이 동시에 주문하면 주문이 **50건** 생겼습니다 | 락 없음 → JVM 락 → DB 락 → Redis 락 → Redis 원자 연산을 같은 테스트로 비교 | DB 락부터는 세 단계 모두 정확히 **5건** |
+| [채팅 판별기 선정](docs/chat/ai-experiment-plan.md) | 금칙어 필터가 ‘시발점’은 막고 ‘ㅅㅂ’은 놓쳤습니다 | 금칙어, 로컬 모델 5종, 외부 AI API를 비교해 Claude Haiku 5.5 선택 | 문제 채팅 60건 중 **19건 → 60건** 탐지, 정상 채팅 40건 중 **4건 → 0~1건** 오탐 |
+| [채팅 전송과 AI 판별 분리](docs/chat/04-connect.md) | AI 응답을 기다리면 채팅 전송도 늦어집니다 | 채팅을 먼저 방송하고 Redis Stream에서 워커 4개가 최대 50건씩 묶어 판별 | 초당 100건씩 5,000건을 보낸 실험 3회 평균, 기록·방송 **p95 1.1ms**, 가림까지 **p50 11.3초** |
+| [채팅 중복 제재 방지](https://github.com/1kift/backend/blob/43cea53004334468f219d7bb6161f5cf89fc5354/server-chat/src/test/java/io/github/kift/server/chat/ChatModerationIntegrationTest.java#L421-L438) | 같은 욕설 메시지를 다시 처리하면 경고가 두 번 쌓일 수 있습니다 | 회원 행을 잠근 뒤 `chatId`로 기존 제재 증거 확인 | 스레드 6개로 욕설 3건을 각각 두 번씩 처리해도 **경고 3건, 정지 1건** |
+| [결제 중복 확정 방지](https://github.com/1kift/backend/blob/43cea53004334468f219d7bb6161f5cf89fc5354/server-api/src/main/java/io/github/kift/server/api/payment/application/PaymentService.java#L187-L205) | 결제 한 건에 브라우저의 완료 요청과 PortOne 웹훅이 동시에 도착할 수 있습니다 | `paymentId`로 결제 행을 잠근 뒤 처리 상태 확인 | 로컬 실험에서 **동시 호출 8회, 모의 PortOne 조회 1회** |
+| [주문 만료와 결제 승인](https://github.com/1kift/backend/blob/43cea53004334468f219d7bb6161f5cf89fc5354/server-api/src/test/java/io/github/kift/server/api/payment/service/PaymentApiTest.java#L195-L234) | 재고를 돌려놓은 뒤 도착한 승인으로 주문이 결제 완료될 수 있습니다 | 만료 처리와 결제 확인이 같은 주문 행을 잠그고 주문 상태와 실제 승인 시각 확인 | 이미 만료된 주문은 **`EXPIRED` 유지**, 뒤늦게 확인한 결제는 자동 환불 |
+| [미완료 결제 조회 누락](https://github.com/1kift/backend/blob/43cea53004334468f219d7bb6161f5cf89fc5354/server-api/src/test/java/io/github/kift/server/api/payment/scheduler/UnfinishedPaymentSchedulerTest.java#L115-L126) | 매번 첫 100건의 조회가 실패하면 뒤의 결제는 확인할 수 없습니다 | 마지막 결제번호 다음부터 100건씩 이어서 조회하고 건별로 처리 | 앞의 100건이 모두 실패해도 **101번째 결제의 환불 요청** 확인 |
+
+채팅 경고와 결제 확정에는 **멱등성**이라는 공통점이 있습니다. 같은 메시지나 결제 결과를 여러 번 받아도 한 번 처리했을 때와 같은 결과가 남아야 합니다.
+
+<details>
+<summary><b>욕설 한 건이 왜 경고 두 건으로 쌓일 수 있나요?</b></summary>
+
+이미 경고가 한 번 있는 회원이 욕설을 한 번 더 보냈다고 가정합니다. 워커가 두 번째 경고를 DB에 저장한 직후, Redis에 처리 완료 신호(`XACK`)를 보내기 전에 멈출 수 있습니다. 다른 워커가 같은 메시지를 다시 받아 경고를 추가하면 회원은 욕설 두 건으로 세 번째 경고를 받아 정지됩니다.
+
+그래서 [경고를 기록할 때](https://github.com/1kift/backend/blob/43cea53004334468f219d7bb6161f5cf89fc5354/server-chat/src/main/java/io/github/kift/server/chat/moderation/ChatSanctionService.java#L73-L86) 먼저 회원 행을 잠급니다. 같은 회원의 경고 수를 한 번에 한 워커만 갱신할 수 있습니다. 이어서 같은 `chatId`의 증거가 이미 있으면 추가 경고 없이 끝냅니다. 이 회원의 경고는 **두 번**으로 유지됩니다.
+
+</details>
+
+<details>
+<summary><b>결제는 한 번인데 서버에 왜 요청이 두 번 오나요?</b></summary>
+
+결제창이 끝나면 브라우저가 `POST /api/v1/payments/complete`로 결과를 묻습니다. PortOne도 `POST /api/v1/payments/webhook`으로 승인을 알립니다. 브라우저를 바로 닫아도 서버가 결제를 확인할 수 있도록 두 경로를 모두 사용합니다.
+
+1. 먼저 [결제 행을 잠근 요청](https://github.com/1kift/backend/blob/43cea53004334468f219d7bb6161f5cf89fc5354/domain/src/main/java/io/github/kift/domain/payment/repository/PaymentRepository.java#L20-L21)이 PortOne에서 승인 내역을 조회합니다. 같은 결제번호로 들어온 다른 요청은 기다립니다.
+2. 금액과 승인 시각 등 검증을 통과하면 결제와 주문을 `PAID`로 바꾸고 트랜잭션을 커밋합니다.
+3. 기다리던 요청은 잠금을 얻은 뒤 `PAID`를 확인하고 추가 조회 없이 끝납니다.
+
+[웹훅 재전송 테스트](https://github.com/1kift/backend/blob/43cea53004334468f219d7bb6161f5cf89fc5354/server-api/src/test/java/io/github/kift/server/api/payment/service/PaymentApiTest.java#L236-L249)에서는 같은 웹훅을 두 번 보냈습니다. 별도 로컬 실험에서는 하나의 결제번호로 완료 처리 4회와 웹훅 처리 4회를 동시에 호출했습니다. 두 경우 모두 모의 PortOne을 한 번만 조회했고 결제와 주문은 `PAID`가 됐습니다.
+
+</details>
 
 <br>
 
