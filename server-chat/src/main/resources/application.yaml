@@ -50,5 +50,5 @@ kift:
   jwt:
     # server-api 와 같은 값이어야 server-api 가 발급한 토큰을 검증할 수 있다.
     access-exp-min: 10
-    refresh-exp-min: 3600
+    refresh-exp-min: 360
     secret-key: ${JWT_SECRET_KEY:bqQLOAuUrXT8c6iVcrfqlqQBH45aRATCiu11bhadcVw=}

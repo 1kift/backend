@@ -49,7 +49,7 @@ management:
 kift:
   jwt:
     access-exp-min: 10
-    refresh-exp-min: 3600
+    refresh-exp-min: 360
     # Base64 로 인코딩된 32바이트(256bit) 이상 키여야 함. server-chat 도 같은 값을 써야 토큰 검증 가능
     secret-key: ${JWT_SECRET_KEY:bqQLOAuUrXT8c6iVcrfqlqQBH45aRATCiu11bhadcVw=}
   # 주문 설정. 여기 값은 코드 기본값과 같다. 방식별 조합은 docs/order/README.md 참고.

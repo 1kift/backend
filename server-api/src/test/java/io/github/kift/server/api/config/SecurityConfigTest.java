@@ -332,7 +332,7 @@ class SecurityConfigTest {
         assertThat(refresh.get(JWTUtil.CLAIM_TYPE, String.class)).isEqualTo("refresh");
         assertThat(refresh).doesNotContainKeys(JWTUtil.CLAIM_NAME, JWTUtil.CLAIM_NICKNAME, JWTUtil.CLAIM_ROLE);
         assertThat(lifetime(access)).isEqualTo(Duration.ofMinutes(10));
-        assertThat(lifetime(refresh)).isEqualTo(Duration.ofMinutes(60));
+        assertThat(lifetime(refresh)).isEqualTo(Duration.ofMinutes(360));
 
         mockMvc.perform(get(PROTECTED_URL).header(HttpHeaders.AUTHORIZATION, bearer(accessToken)))
                 .andExpect(status().isOk());
