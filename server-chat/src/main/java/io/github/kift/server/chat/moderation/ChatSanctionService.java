@@ -32,7 +32,7 @@ import java.util.Objects;
 public class ChatSanctionService {
 
     private static final long WARNING_SECONDS = 30; // 욕설 이외 경고의 전송 제한 시간
-    private static final long BAN_THRESHOLD = 3; // 욕설 누적과 그 외 당일 경고는 따로 계산한다.
+    private static final long BAN_THRESHOLD = 3; // 욕설을 제외한 당일 경고에만 적용한다.
     private static final Comparator<ChatSanctionEntity> SEVERITY = Comparator
             .comparing((ChatSanctionEntity sanction) -> sanction.getSanctionType() == SanctionType.BAN)
             .thenComparing(ChatSanctionEntity::getId);
@@ -173,16 +173,12 @@ public class ChatSanctionService {
     }
 
     private ChatSanctionEntity issueAbuseWarning(UserEntity member, ChatEntity record) {
-        var result = sanctions.saveAndFlush(ChatSanctionEntity.create(
+        var warning = sanctions.saveAndFlush(ChatSanctionEntity.create(
                 record.getId(), SanctionType.WARNING, SanctionReason.ABUSE, null));
         long count = sanctions.findActive(member.getId(), LocalDateTime.now(clock)).stream()
                 .filter(ChatSanctionEntity::isAbuseStrike).count();
-        if (count >= BAN_THRESHOLD) {
-            result = sanctions.saveAndFlush(ChatSanctionEntity.create(
-                    record.getId(), SanctionType.BAN, SanctionReason.ABUSE, null));
-        }
-        events.publishEvent(new ChatAbuseNotifications.Notice(member.getEmail(), count, result.getSanctionType()));
-        return result;
+        events.publishEvent(new ChatAbuseNotifications.Notice(member.getEmail(), count));
+        return warning;
     }
 
     private ChatSanctionEntity issue(ChatEntity record, SanctionType type, SanctionReason reason) {
