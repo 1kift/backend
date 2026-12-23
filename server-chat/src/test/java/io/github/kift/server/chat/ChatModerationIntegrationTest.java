@@ -320,7 +320,7 @@ class ChatModerationIntegrationTest {
     }
 
     @Test
-    void 욕설은_날짜가_바뀌어도_누적하고_정지_해제_후_다시_센다() {
+    void 욕설_경고는_날짜가_바뀌어도_누적하고_세_번_이상이어도_전송을_막지_않는다() {
         var sender = member(false);
         sendAbuseAndAwaitWarning(sender);
         var first = sanctions.findByEvidenceUserId(sender.getId());
@@ -334,16 +334,26 @@ class ChatModerationIntegrationTest {
         moderation.purgeEnded(sender.getId(), LocalDateTime.now(clock).minusDays(30));
         sendAbuseAndAwaitWarning(sender);
         sendAbuseAndAwaitWarning(sender);
-        var all = sanctions.findByEvidenceUserId(sender.getId());
-        assertThat(all).extracting(ChatSanctionEntity::getSanctionType)
-                .containsExactly(SanctionType.BAN, SanctionType.WARNING, SanctionType.WARNING, SanctionType.WARNING);
-        assertThat(all.getFirst().getExpiresAt()).isNull();
-        clock.advance(Duration.ofDays(31));
-        assertDenied(sender, "CHAT_SANCTIONED", SanctionType.BAN);
-        moderation.revoke(all.getFirst().getId());
+        assertThat(sanctions.findActive(sender.getId(), LocalDateTime.now(clock)))
+                .hasSize(3).allMatch(ChatSanctionEntity::isAbuseStrike);
         sendAbuseAndAwaitWarning(sender);
         send.sendMessage(sender.getId(), requestFor("전송 가능"));
-        assertThat(sanctions.findByEvidenceUserId(sender.getId())).hasSize(5);
+        assertThat(sanctions.findByEvidenceUserId(sender.getId()))
+                .hasSize(4).allMatch(ChatSanctionEntity::isAbuseStrike);
+    }
+
+    @Test
+    void 관리자가_욕설로_직접_정지하면_해제할_때까지_전송을_막고_해제_후_경고를_다시_센다() {
+        var sender = member(false);
+        var target = publish(sender);
+        moderation.recordManual(target, SanctionType.WARNING, SanctionReason.ABUSE);
+        var ban = moderation.recordManual(target, SanctionType.BAN, SanctionReason.ABUSE);
+        clock.advance(Duration.ofDays(31));
+        assertDenied(sender, "CHAT_SANCTIONED", SanctionType.BAN);
+        moderation.revoke(ban.getId());
+        sendAbuseAndAwaitWarning(sender);
+        assertThat(sanctions.findActive(sender.getId(), LocalDateTime.now(clock)))
+                .hasSize(1).allMatch(ChatSanctionEntity::isAbuseStrike);
     }
 
     @Test
@@ -358,8 +368,8 @@ class ChatModerationIntegrationTest {
         sendAbuseAndAwaitWarning(sender);
         sendAbuseAndAwaitWarning(sender);
         send.sendMessage(sender.getId(), requestFor("아직 가능"));
-        assertThat(sanctions.findByEvidenceUserId(sender.getId())).hasSize(4)
-                .noneMatch(s -> s.getSanctionType() == SanctionType.BAN);
+        assertThat(sanctions.findActive(sender.getId(), LocalDateTime.now(clock)))
+                .hasSize(2).allMatch(ChatSanctionEntity::isAbuseStrike);
     }
 
     @Test
@@ -419,7 +429,7 @@ class ChatModerationIntegrationTest {
     }
 
     @Test
-    void 여러_워커가_같은_욕설_세_건을_중복_처리해도_정지는_한_번만_적용한다() throws Exception {
+    void 여러_워커가_같은_욕설_세_건을_중복_처리해도_경고만_세_건_기록한다() throws Exception {
         var sender = member(false);
         var messages = List.of(publish(sender), publish(sender), publish(sender));
         var start = new CountDownLatch(1);
@@ -432,9 +442,9 @@ class ChatModerationIntegrationTest {
             start.countDown();
             for (var job : jobs) job.get(5, TimeUnit.SECONDS);
         }
-        assertThat(sanctions.findByEvidenceUserId(sender.getId())).extracting(ChatSanctionEntity::getSanctionType)
-                .containsExactly(SanctionType.BAN, SanctionType.WARNING, SanctionType.WARNING, SanctionType.WARNING);
-        assertDenied(sender, "CHAT_SANCTIONED", SanctionType.BAN);
+        assertThat(sanctions.findByEvidenceUserId(sender.getId()))
+                .hasSize(3).allMatch(ChatSanctionEntity::isAbuseStrike);
+        send.sendMessage(sender.getId(), requestFor("전송 가능"));
     }
 
     private void sendAbuseAndAwaitWarning(UserEntity sender) {

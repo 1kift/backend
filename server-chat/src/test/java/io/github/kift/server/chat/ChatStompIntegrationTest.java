@@ -320,7 +320,7 @@ class ChatStompIntegrationTest {
     }
 
     @Test
-    void 욕설_판정_후_가림_이벤트를_방송하고_보낸_회원만_경고와_세번째_정지를_받는다() throws Exception {
+    void 욕설을_가리고_보낸_회원에게만_누적_경고를_알리며_계속_전송할_수_있다() throws Exception {
         IsolatedChatServices.verifyRedis(redis);
         IsolatedChatServices.verifyMySql(dataSource);
         var user = users.saveAndFlush(UserEntity.create("abuse@example.test", "fixture",
@@ -343,7 +343,7 @@ class ChatStompIntegrationTest {
             await().atMost(Duration.ofSeconds(5)).until(() -> hasSubscriber(broker, TOPIC)
                     && hasSubscriber(broker, ChatVisibilityEvent.DESTINATION)
                     && hasErrorSubscriber(userRegistry, broker, user.getEmail()));
-            for (int i = 1; i <= 3; i++) {
+            for (int i = 1; i <= 4; i++) {
                 String content = i == 2 ? "쓰바로마 제제이야" : "씨발!";
                 sendChat(sender, content);
                 var chat = receive(messages, 1).getFirst();
@@ -354,17 +354,15 @@ class ChatStompIntegrationTest {
                 assertThat(event.path("chatId").asText()).isEqualTo(chat.path("chatId").asText());
                 assertThat(history.findRecent(1).getFirst().getContent()).isEqualTo("****");
                 var notice = receive(notices, 1).getFirst();
-                assertThat(notice.path("code").asText()).isEqualTo(i < 3 ? "CHAT_WARNING" : "CHAT_SANCTIONED");
+                assertThat(notice.path("code").asText()).isEqualTo("CHAT_WARNING");
                 assertThat(notice.path("warningCount").asInt()).isEqualTo(i);
-                assertThat(notice.path("sanctionType").asText()).isEqualTo(i < 3 ? "WARNING" : "BAN");
+                assertThat(notice.path("sanctionType").asText()).isEqualTo("WARNING");
+                assertThat(notice.path("message").asText()).doesNotContain("정지", "/3");
                 assertThat(notice.has("email")).isFalse();
-                if (i < 3) {
-                    sendChat(sender, "시발점이 어디예요?");
-                    assertThat(receive(messages, 1).getFirst().path("content").asText()).isEqualTo("시발점이 어디예요?");
-                }
+                sendChat(sender, "시발점이 어디예요?");
+                assertThat(receive(messages, 1).getFirst().path("content").asText()).isEqualTo("시발점이 어디예요?");
             }
-            sendChat(sender, "정지 후 전송");
-            assertThat(receive(notices, 1).getFirst().path("code").asText()).isEqualTo("CHAT_SANCTIONED");
+            assertThat(notices).isEmpty();
             assertThat(readerErrors).isEmpty();
             assertThat(messages).isEmpty();
         } finally {

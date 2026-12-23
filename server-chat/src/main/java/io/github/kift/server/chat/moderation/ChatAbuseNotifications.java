@@ -36,15 +36,12 @@ public class ChatAbuseNotifications implements MessageListener {
     @Override
     public void onMessage(Message message, byte[] pattern) {
         var notice = json.readValue(message.getBody(), Notice.class);
-        boolean banned = notice.sanctionType() == SanctionType.BAN;
-        String text = banned ? "욕설 경고 3회로 채팅이 정지되었습니다."
-                : "욕설 경고 " + notice.warningCount() + "/3회입니다. 3회 누적 시 채팅이 정지됩니다.";
+        String text = "욕설 경고가 " + notice.warningCount() + "회 누적되었습니다.";
         messaging.convertAndSendToUser(notice.email(), "/queue/errors",
-                new Response(banned ? "CHAT_SANCTIONED" : "CHAT_WARNING", text,
-                        notice.sanctionType(), notice.warningCount()));
+                new Response("CHAT_WARNING", text, SanctionType.WARNING, notice.warningCount()));
     }
 
-    public record Notice(String email, long warningCount, SanctionType sanctionType) {}
+    public record Notice(String email, long warningCount) {}
 
     public record Response(String code, String message, SanctionType sanctionType, long warningCount) {}
 }
